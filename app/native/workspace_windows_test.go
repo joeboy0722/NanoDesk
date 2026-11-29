@@ -1,6 +1,7 @@
 package native
 
 import (
+	"fmt"
 	"os"
 	"runtime"
 	"syscall"
@@ -9,6 +10,7 @@ import (
 	"unsafe"
 
 	"kvm/core/identity"
+	"kvm/core/input"
 )
 
 func TestWorkspaceWindows(t *testing.T) {
@@ -63,6 +65,7 @@ func TestWorkspaceWindows(t *testing.T) {
 		t.Fatal("could not start Win32 UI")
 	}
 	main := classWindow(0, "NDMain")
+	testTray(1)
 	pane := classWindow(main, "NDSettings")
 	if pane == 0 {
 		t.Fatal("missing settings pane")
@@ -81,6 +84,15 @@ func TestWorkspaceWindows(t *testing.T) {
 	DesktopService(true, true, true, true, "")
 	if message(call("GetDlgItem", pane, 1303), 0xF0, 0, 0) != 1 || call("IsWindowEnabled", call("GetDlgItem", pane, 1301)) != 0 {
 		t.Fatal("service busy/startup state not reflected")
+	}
+	// A running desktop service must not imply an enabled APP logon task.
+	DesktopService(true, true, false, false, "")
+	if message(call("GetDlgItem", pane, 1303), 0xF0, 0, 0) != 0 || call("IsWindowEnabled", call("GetDlgItem", pane, 1303)) == 0 {
+		t.Fatal("running service incorrectly checks or disables APP startup")
+	}
+	DesktopService(true, true, true, false, "")
+	if message(call("GetDlgItem", pane, 1303), 0xF0, 0, 0) != 1 {
+		t.Fatal("enabled APP logon task not checked")
 	}
 	DesktopService(false, false, false, false, "")
 	for _, locked := range []bool{true, false} {
@@ -101,8 +113,38 @@ func TestWorkspaceWindows(t *testing.T) {
 		}
 		InboundBegin()
 		InboundEnd()
-		message(main, 0x10, 0, 0)
+		if call("IsWindow", main) != 0 {
+			call("DestroyWindow", main)
+		}
+		testTray(0)
 	}()
+	if testTray(3)&5 != 5 || testTray(8) != 1 {
+		t.Fatal("tray registration or Open/Exit menu missing")
+	}
+	message(main, 0x10, 0, 0)
+	if call("IsWindowVisible", main) != 0 || testTray(3)&(2|8|16) != (2|8|16) {
+		t.Fatal("main X did not hide a running APP")
+	}
+	message(main, 0x8000+91, 0, 0x203|1<<16) // version-4 double-click callback
+	if call("IsWindowVisible", main) == 0 {
+		t.Fatal("tray double-click did not restore the APP")
+	}
+	message(main, 0x10, 0, 0)
+	adds := testTray(4)
+	message(main, uintptr(testTray(7)), 0, 0) // Explorer recreation notification
+	if testTray(4) != adds+1 || testTray(3)&3 != 3 {
+		t.Fatal("tray icon did not recover while hidden")
+	}
+	message(main, 0x111, 0x5100, 0)
+	if call("IsWindowVisible", main) == 0 {
+		t.Fatal("tray Open command did not restore the APP")
+	}
+	testTray(2)
+	message(main, 0x10, 0, 0)
+	if call("IsWindowVisible", main) == 0 || testTray(3)&2 != 0 {
+		t.Fatal("failed tray registration stranded an invisible APP")
+	}
+	testTray(1)
 	bar := classWindow(main, "SysTabControl32")
 	checkCount(bar, 1)
 	History([]identity.SavedComputer{{ID: "1234567890", Name: "測試電腦", Wallpaper: sampleHistoryWallpaper()}})
@@ -162,6 +204,123 @@ func TestWorkspaceWindows(t *testing.T) {
 	if original == 0 {
 		t.Fatal("selected workspace has no visible session view")
 	}
+	viewport := classWindow(original, "NDViewport")
+	canvas := classWindow(viewport, "NDCanvas")
+	if canvas == 0 {
+		t.Fatal("missing remote input canvas")
+	}
+	// Windows can deny foreground activation for unattended tests. Substitute
+	// only the foreground-window query; focus and all messages use real HWNDs.
+	testInputForeground(main)
+	defer testInputForeground(0)
+	call("SetFocus", canvas)
+	if !IsActive("first") {
+		t.Fatalf("remote canvas did not acquire input focus: foreground=%x main=%x focus=%x canvas=%x visible=%d", call("GetForegroundWindow"), main, call("GetFocus"), canvas, call("IsWindowVisible", canvas))
+	}
+	drainInput := func() []Event {
+		var got []Event
+		for i := 0; i < 256; i++ {
+			e, result := Poll()
+			if result <= 0 {
+				break
+			}
+			got = append(got, e)
+		}
+		return got
+	}
+	drainInput()
+	for _, vk := range []int{0x7c, 0x87, 0xa6, 0xad, 0xb3, 0xe2, 0xa1} {
+		if testKeyboard(vk, 0, 0, 0) != 1 || testKeyboard(vk, 0x80, 0, 0) != 1 {
+			t.Fatalf("supported key %x not captured", vk)
+		}
+	}
+	// User macro events are forwarded; NanoDesk's own injection never echoes.
+	testKeyboard(0xb0, 0x10, 0, 0)
+	testKeyboard(0xb0, 0x90, 0, 0)
+	testKeyboard(0xb0, 0x10, 0, uintptr(input.InjectedInputTag))
+	testKeyboard(0xe5, 0, 0, 0) // IME process key has no forwardable physical identity.
+	keys := 0
+	for _, e := range drainInput() {
+		if e.Kind == 23 {
+			keys++
+		}
+	}
+	if keys != 16 {
+		t.Fatalf("capture filter or macro echo guard failed: %d events", keys)
+	}
+	Authenticated("first", 1)
+	testKeyboard(0x87, 0, 0, 0)
+	for _, e := range drainInput() {
+		if e.Kind == 23 {
+			t.Fatal("viewer captured keyboard input")
+		}
+	}
+	Authenticated("first", 2)
+	call("SetFocus", canvas)
+	for _, combo := range [][]int{{0xa4, 9}, {0xa4, 0x73}, {0x5b, 0x52}, {0x5b, 0x44}, {0x5b, 0x45}, {0x5b, 9}, {0xa2, 0xa0, 0x1b}, {0xa0, 9}, {0xa2, 0x20}, {0xa4, 0xa0}} {
+		for _, vk := range combo {
+			testKeyboard(vk, 0, 0, 0)
+		}
+		for i := len(combo) - 1; i >= 0; i-- {
+			testKeyboard(combo[i], 0x80, 0, 0)
+		}
+		var got []Event
+		for _, e := range drainInput() {
+			if e.Kind == 23 {
+				got = append(got, e)
+			}
+		}
+		if len(got) != 2*len(combo) {
+			t.Fatalf("shortcut lost events: %x", combo)
+		}
+		for i, vk := range combo {
+			if got[i].A != vk || got[i].B != 1 || got[len(got)-1-i].A != vk || got[len(got)-1-i].B != 0 {
+				t.Fatalf("shortcut event order changed: %x", combo)
+			}
+		}
+	}
+	for _, side := range []uintptr{1, 2} {
+		if message(canvas, 0x20b, side<<16, mousePoint(10, 10)) != 1 || message(canvas, 0x20c, side<<16, mousePoint(10, 10)) != 1 {
+			t.Fatal("side button not handled")
+		}
+	}
+	buttons := []int{}
+	for _, e := range drainInput() {
+		if e.Kind == 21 {
+			buttons = append(buttons, e.A*2+e.B)
+		}
+	}
+	if fmt.Sprint(buttons) != "[7 6 9 8]" {
+		t.Fatalf("side button order/identity lost: %v", buttons)
+	}
+	if message(main, 0x319, canvas, 44<<16) != 1 {
+		t.Fatal("HID application command not captured")
+	}
+	foundAppCommand := false
+	for _, e := range drainInput() {
+		if e.Kind == 25 && e.Session == "first" && e.Text == `{"type":"app_command","command":44}` {
+			foundAppCommand = true
+		}
+	}
+	if !foundAppCommand {
+		t.Fatal("HID application command not forwarded")
+	}
+	message(canvas, 0x20b, 1<<16, mousePoint(10, 10))
+	call("SetFocus", bar)
+	testKeyboard(0x87, 0, 0, 0)
+	released := false
+	for _, e := range drainInput() {
+		if e.Kind == 24 && e.Session == "first" {
+			released = true
+		}
+		if e.Kind == 23 {
+			t.Fatal("keyboard captured outside remote canvas")
+		}
+	}
+	if !released {
+		t.Fatal("lost-focus side button was not released")
+	}
+	testInputForeground(0)
 
 	message(bar, 0x201, 1, mousePoint(x, y))
 	call("PostMessageW", bar, 0x100, 0x1b, 0)
@@ -174,6 +333,14 @@ func TestWorkspaceWindows(t *testing.T) {
 	floating := classWindow(0, "NDDetached")
 	if floating == 0 || classWindow(floating, "NDRemote") != original {
 		t.Fatal("drag did not move the existing session view into a window")
+	}
+	message(main, 0x10, 0, 0)
+	if call("IsWindowVisible", main) != 0 || call("IsWindowVisible", floating) != 0 || classWindow(floating, "NDRemote") != original {
+		t.Fatal("hiding to tray destroyed or left a detached remote visible")
+	}
+	message(main, 0x111, 0x5100, 0)
+	if call("IsWindowVisible", main) == 0 || call("IsWindowVisible", floating) == 0 {
+		t.Fatal("tray Open did not restore detached windows")
 	}
 	checkCount(bar, 3)
 	message(floating, 0x112, 0x1ff0, 0)
@@ -267,5 +434,63 @@ func TestWorkspaceWindows(t *testing.T) {
 	InboundEnd()
 	if classWindow(0, "NDInbound") != 0 {
 		t.Fatal("inbound window remained after the last session ended")
+	}
+	for _, sid := range []string{"first", "second", "third"} {
+		Close(sid)
+	}
+	// Hiding preserves unsaved edits. Explicit Exit waits for a successful
+	// backend save, and a failure leaves the APP running and allows another try.
+	Settings(identity.Settings{Server: "https://example.test", UploadGiB: 1})
+	message(main, 0x111, 101, 0)
+	value, _ := syscall.UTF16PtrFromString("synthetic-unsaved-value")
+	message(call("GetDlgItem", pane, 1204), 0xC, 0, uintptr(unsafe.Pointer(value)))
+	message(main, 0x10, 0, 0)
+	if call("IsWindowVisible", main) != 0 {
+		t.Fatal("X prompted for unsaved settings instead of hiding")
+	}
+	message(main, 0x111, 0x5100, 0)
+	answerExit := func(choice uintptr) {
+		t.Helper()
+		answered := make(chan error, 1)
+		go func() {
+			deadline := time.Now().Add(2 * time.Second)
+			for time.Now().Before(deadline) {
+				if dialog := classWindow(0, "#32770"); dialog != 0 {
+					message(dialog, 0x111, choice, 0)
+					answered <- nil
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			answered <- fmt.Errorf("exit confirmation did not appear")
+		}()
+		message(main, 0x111, 0x5110, 0)
+		if err := <-answered; err != nil {
+			t.Fatal(err)
+		}
+	}
+	answerExit(2) // Cancel preserves the running APP and unsaved settings.
+	if call("IsWindow", main) == 0 || testTray(3)&32 != 0 {
+		t.Fatal("cancelled Exit closed the APP")
+	}
+	answerExit(6) // Yes queues a save; only the backend success may close it.
+	if call("IsWindow", main) == 0 || testTray(3)&32 == 0 {
+		t.Fatal("Exit did not await the settings save")
+	}
+	MainText(7, "") // backend save failure
+	MainText(6, "") // an unrelated save completion cannot exit after that failure
+	if call("IsWindow", main) == 0 || testTray(3)&32 != 0 {
+		t.Fatal("failed save still closed the APP")
+	}
+	answerExit(6)
+	deletes := testTray(5)
+	Settings(identity.Settings{Server: "https://example.test", UploadGiB: 1})
+	MainText(6, "")
+	if call("IsWindow", main) != 0 || testTray(3)&1 != 0 || testTray(5) != deletes+1 {
+		t.Fatal("successful explicit Exit did not destroy the window and remove its tray icon")
+	}
+	event, result := Poll()
+	if result <= 0 || event.Kind != 3 {
+		t.Fatal("Exit did not prioritize process shutdown over queued UI commands")
 	}
 }

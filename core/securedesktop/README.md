@@ -44,12 +44,20 @@ For Ctrl+Alt+Del, the service calls Windows `SimulateSAS` only when the existing
 not enable or weaken that policy. Environments requiring SAS before sign-in
 must configure that policy through their administrator before this shortcut works.
 
+The input broker also carries both X mouse buttons, the extended keypad Enter
+identity, and standard application commands (media, browser, microphone and edit
+keys). APP authorization and the control lease apply before any request reaches
+the broker. Remote locking is a separate Win+L menu command, restricted to full
+control; the agent releases held input before asking Windows to lock the console.
+Standard-control key filtering rejects Win+L in either key order as well.
+
 ## Startup and scope
 
 Installation copies the APP to the trusted Program Files directory and registers
 an automatically started LocalSystem service. An optional per-user scheduled task
-starts that installed APP at logon with `InteractiveToken` / `HighestAvailable`,
-minimized. No Windows account password is stored in the task. The APP must remain
+starts that installed APP at logon with `InteractiveToken` / `HighestAvailable`.
+The APP starts hidden in the notification area. No Windows account password is
+stored in the task. The APP must remain
 running and unattended role passwords must be configured to authorize a new
 remote connection while locked.
 

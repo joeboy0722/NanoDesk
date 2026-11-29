@@ -39,29 +39,33 @@ type videoEncoder interface {
 
 // Client 客戶端連線結構 (具備獨立存取權限、身分 Token 與多人協同狀態)
 type Client struct {
-	traceID             atomic.Uint64
-	traceQueued         map[uint32]time.Time
-	conn                Transport
-	mu                  sync.Mutex
-	id                  string
-	name                string
-	color               string
-	ip                  string
-	token               string
-	role                auth.Role
-	authed              bool
-	connected           time.Time
-	approvalWindow      time.Duration
-	sendChan            chan []byte // 視訊畫面封包非阻塞緩衝管道 (容量 10 幀)
-	closeOnce           sync.Once
-	jsonChan            chan outboundMessage
-	done                chan struct{}
-	queueMu             sync.Mutex
-	needsKey            bool
-	clipboardEnabled    bool
-	clipboardBatch      bool
-	clipboardSequence   uint32
-	clipboardGeneration uint64
+	traceID                atomic.Uint64
+	traceQueued            map[uint32]time.Time
+	conn                   Transport
+	mu                     sync.Mutex
+	id                     string
+	name                   string
+	color                  string
+	ip                     string
+	token                  string
+	role                   auth.Role
+	authed                 bool
+	connected              time.Time
+	approvalWindow         time.Duration
+	sendChan               chan []byte // 視訊畫面封包非阻塞緩衝管道 (容量 10 幀)
+	closeOnce              sync.Once
+	jsonChan               chan outboundMessage
+	done                   chan struct{}
+	queueMu                sync.Mutex
+	needsKey               bool
+	clipboardEnabled       bool
+	clipboardBatch         bool
+	clipboardVersioned     bool
+	clipboardChange        uint64
+	clipboardErrorSequence uint32
+	clipboardError         string
+	clipboardSequence      uint32
+	clipboardGeneration    uint64
 }
 
 // 安全發送 JSON 控制文字訊息 (獨立逾時保護，不阻塞其他協程)
@@ -197,6 +201,7 @@ type StreamHub struct {
 	currentController    *Client
 	nativeClipboardMu    sync.Mutex
 	sharedClipboard      sharedNativeClipboard
+	clipboardSequenceNow func() uint32
 	controllerExpiry     time.Time
 }
 
@@ -968,6 +973,24 @@ func (h *StreamHub) handleClientCommand(client *Client, msgBytes []byte) {
 			h.reportInputError(client, h.inputCtrl.MouseButton(int(btn), isDown))
 		}
 
+	case "app_command":
+		if role < auth.RoleStandard {
+			return
+		}
+		value, ok := cmd["command"].(float64)
+		if !ok || value != float64(int(value)) || !input.ValidAppCommand(int(value)) {
+			return
+		}
+		if acquired, reason := h.tryAcquireControl(client); !acquired {
+			client.safeSendJSON(map[string]interface{}{"type": "control_denied", "message": reason})
+			return
+		}
+		if device, ok := h.inputCtrl.(interface{ SendAppCommand(int) error }); ok {
+			h.reportInputError(client, device.SendAppCommand(int(value)))
+		} else {
+			h.reportInputError(client, fmt.Errorf("被控端不支援此功能鍵，請更新被控端"))
+		}
+
 	case "mouse_wheel":
 		if role < auth.RoleStandard {
 			return // 僅觀看者禁止滾輪
@@ -997,7 +1020,11 @@ func (h *StreamHub) handleClientCommand(client *Client, msgBytes []byte) {
 				if role < auth.RoleAdmin && h.inputCtrl.BlockedStandardKey(vk, isDown) {
 					return
 				}
-				h.reportInputError(client, h.inputCtrl.SendKey(vk, isDown))
+				if keyed, ok := h.inputCtrl.(interface{ SendKeyCode(string, bool) error }); ok {
+					h.reportInputError(client, keyed.SendKeyCode(code, isDown))
+				} else {
+					h.reportInputError(client, h.inputCtrl.SendKey(vk, isDown))
+				}
 			}
 		}
 
@@ -1148,7 +1175,7 @@ func (h *StreamHub) handleClientCommand(client *Client, msgBytes []byte) {
 	case "special_key":
 		keyName, _ := cmd["key"].(string)
 		// 特權組合鍵 (Ctrl+Alt+Del, 工作管理員) 僅限完全控制(RoleAdmin)
-		if keyName == "ctrl_shift_esc" || keyName == "ctrl_alt_del" {
+		if keyName == "ctrl_shift_esc" || keyName == "ctrl_alt_del" || keyName == "win_l" {
 			if role < auth.RoleAdmin {
 				return // 攔截非管理員使用特權鍵
 			}
@@ -1180,6 +1207,13 @@ func (h *StreamHub) handleClientCommand(client *Client, msgBytes []byte) {
 // 處理系統組合快捷鍵
 func (h *StreamHub) handleSpecialKey(client *Client, keyName string) {
 	switch keyName {
+	case "win_l":
+		if device, ok := h.inputCtrl.(interface{ LockDesktop() error }); ok {
+			h.inputCtrl.ReleaseAllKeys()
+			h.reportInputError(client, device.LockDesktop())
+		} else {
+			h.reportInputError(client, fmt.Errorf("被控端不支援鎖定指令，請更新被控端"))
+		}
 	case "ctrl_alt_del":
 		if secure, ok := h.inputCtrl.(interface{ SendSecureAttention() error }); ok {
 			h.reportInputError(client, secure.SendSecureAttention())

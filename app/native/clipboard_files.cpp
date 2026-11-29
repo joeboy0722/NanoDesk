@@ -315,17 +315,103 @@ extern "C" void ND_DeleteClipboardFiles(void *offer) {
     delete static_cast<VirtualFiles *>(offer);
 }
 
-extern "C" long ND_PublishClipboardFiles(void *offer, unsigned long expected) {
+extern "C" long ND_PublishClipboardFiles(void *offer, unsigned long expected,unsigned long* sequence) {
     std::unique_ptr<VirtualFiles> owner(static_cast<VirtualFiles *>(offer));
     if (GetClipboardSequenceNumber() != expected) return HRESULT_FROM_WIN32(ERROR_RETRY);
     try {
         auto object = new FileClipboard(std::shared_ptr<VirtualFiles>(std::move(owner)));
+        if(GetClipboardSequenceNumber()!=expected) {object->Release();return HRESULT_FROM_WIN32(ERROR_RETRY);}
         auto result = OleSetClipboard(object);
+        if(SUCCEEDED(result)) {
+            auto committed=GetClipboardSequenceNumber();
+            if(OleIsCurrentClipboard(object)!=S_OK) result=HRESULT_FROM_WIN32(ERROR_RETRY);
+            else *sequence=committed;
+        }
         object->Release();
         return result;
     } catch (...) {
         return E_OUTOFMEMORY;
     }
+}
+
+// Uses the real filesystem Shell drop target, without changing the clipboard.
+extern "C" long ND_TestIsolateClipboard() {
+    // Used only by a dedicated child test process. The user's clipboard lives
+    // on WinSta0; this process uses its own window station and desktop.
+    auto station=CreateWindowStationW(nullptr,0,WINSTA_ALL_ACCESS,nullptr);
+    if(!station || !SetProcessWindowStation(station))return HRESULT_FROM_WIN32(GetLastError());
+    auto desktop=CreateDesktopW(L"NanoDeskClipboardTest",nullptr,nullptr,0,GENERIC_ALL,nullptr);
+    if(!desktop || !SetThreadDesktop(desktop))return HRESULT_FROM_WIN32(GetLastError());
+    return S_OK;
+}
+extern "C" long ND_TestClipboardOLEInit() { return OleInitialize(nullptr); }
+extern "C" void ND_TestClipboardOLEClose() { OleSetClipboard(nullptr);OleUninitialize(); }
+
+extern "C" long ND_TestFolderSource(const wchar_t* path) {
+    auto owner=CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
+    if(!owner)return HRESULT_FROM_WIN32(GetLastError());
+    if(!OpenClipboard(owner)){auto hr=HRESULT_FROM_WIN32(GetLastError());DestroyWindow(owner);return hr;}
+    EmptyClipboard();
+    auto size=sizeof(DROPFILES)+(wcslen(path)+2)*sizeof(wchar_t);
+    auto memory=GlobalAlloc(GMEM_MOVEABLE|GMEM_ZEROINIT,size);
+    auto drop=static_cast<DROPFILES*>(GlobalLock(memory));
+    drop->pFiles=sizeof(DROPFILES);drop->fWide=TRUE;
+    wcscpy(reinterpret_cast<wchar_t*>(reinterpret_cast<char*>(drop)+sizeof(DROPFILES)),path);
+    GlobalUnlock(memory);SetClipboardData(CF_HDROP,memory);
+    const unsigned char text[]={'x',0,0,0,0xaa,0xbb};
+    auto string=GlobalAlloc(GMEM_MOVEABLE,sizeof(text));auto buffer=GlobalLock(string);
+    memcpy(buffer,text,sizeof(text));GlobalUnlock(string);SetClipboardData(CF_UNICODETEXT,string);
+    auto preview=GlobalAlloc(GMEM_MOVEABLE|GMEM_ZEROINIT,3);SetClipboardData(CF_DIB,preview);
+    CloseClipboard();DestroyWindow(owner);return S_OK;
+}
+
+extern "C" long ND_TestPasteCurrentClipboard(const wchar_t* destination) {
+    IDataObject* object=nullptr;auto hr=OleGetClipboard(&object);if(FAILED(hr))return hr;
+    PIDLIST_ABSOLUTE pidl=nullptr;hr=SHParseDisplayName(destination,nullptr,&pidl,0,nullptr);
+    if(FAILED(hr)){object->Release();return hr;}
+    IShellFolder* folder=nullptr;hr=SHBindToObject(nullptr,pidl,nullptr,IID_PPV_ARGS(&folder));CoTaskMemFree(pidl);
+    if(FAILED(hr)){object->Release();return hr;}
+    IDropTarget* target=nullptr;hr=folder->CreateViewObject(nullptr,IID_PPV_ARGS(&target));folder->Release();
+    if(SUCCEEDED(hr)) {
+        DWORD effect=DROPEFFECT_COPY;POINTL point={};hr=target->DragEnter(object,MK_LBUTTON,point,&effect);
+        if(SUCCEEDED(hr)&&effect){effect=DROPEFFECT_COPY;hr=target->Drop(object,0,point,&effect);}
+        else {target->DragLeave();if(SUCCEEDED(hr))hr=DV_E_FORMATETC;}
+        target->Release();
+    }
+    object->Release();return hr;
+}
+
+extern "C" long ND_TestClipboardFolderPaste(uintptr_t token,const wchar_t* destination) {
+    auto initialized=OleInitialize(nullptr);
+    struct Cleanup { HRESULT h;~Cleanup(){if(SUCCEEDED(h))OleUninitialize();} } cleanup{initialized};
+    auto files=std::make_shared<VirtualFiles>();files->token=token;
+    if(FAILED(initialized)) return initialized;
+    files->items={{L"folder",0,true},{L"folder\\empty",0,true},{L"folder\\nested",0,true},{L"folder\\nested\\file.txt",5,false}};
+    PIDLIST_ABSOLUTE pidl=nullptr;
+    auto hr=SHParseDisplayName(destination,nullptr,&pidl,0,nullptr);
+    if(FAILED(hr)) return hr;
+    IShellFolder* folder=nullptr;
+    hr=SHBindToObject(nullptr,pidl,nullptr,IID_PPV_ARGS(&folder));
+    CoTaskMemFree(pidl);
+    if(FAILED(hr)) return hr;
+    IDropTarget* target=nullptr;
+    hr=folder->CreateViewObject(nullptr,IID_PPV_ARGS(&target));folder->Release();
+    if(FAILED(hr)) return hr;
+    auto object=new FileClipboard(files);
+    IDataObject* clipboardObject=nullptr;
+    if(GetEnvironmentVariableW(L"NANODESK_ISOLATED_CLIPBOARD_TEST",nullptr,0)) {
+        hr=OleSetClipboard(object);
+        if(SUCCEEDED(hr))hr=OleGetClipboard(&clipboardObject);
+        if(FAILED(hr)){object->Release();target->Release();return hr;}
+    } else {clipboardObject=object;clipboardObject->AddRef();}
+    DWORD effect=DROPEFFECT_COPY;POINTL point={};
+    hr=target->DragEnter(clipboardObject,MK_LBUTTON,point,&effect);
+    if(SUCCEEDED(hr) && effect) { effect=DROPEFFECT_COPY;hr=target->Drop(clipboardObject,0,point,&effect); }
+    else {target->DragLeave();if(SUCCEEDED(hr))hr=DV_E_FORMATETC;}
+    clipboardObject->Release();
+    if(GetEnvironmentVariableW(L"NANODESK_ISOLATED_CLIPBOARD_TEST",nullptr,0)) OleSetClipboard(nullptr);
+    object->Release();target->Release();
+    return hr;
 }
 
 extern "C" int ND_TestClipboardObject(uintptr_t token) {

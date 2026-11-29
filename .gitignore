@@ -1,5 +1,6 @@
 # 二進位執行檔與暫存庫
 *.exe
+*.exe~
 *.dll
 *.so
 *.dylib

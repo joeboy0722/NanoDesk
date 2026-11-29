@@ -38,6 +38,9 @@ type viewState struct {
 	clipAllowed     atomic.Bool
 	clipGeneration  atomic.Uint64
 	clipPublished   uint32
+	clipErrorSeq    uint32
+	clipError       string
+	clipSync        clipboard.SyncSender
 	clipControls    uint8
 	clipV           bool
 	monitors        []capture.Monitor
@@ -115,6 +118,7 @@ func main() {
 		native.MainText(5, "")
 	}
 	type serviceResult struct {
+		action                      int
 		installed, running, startup bool
 		err                         error
 	}
@@ -148,14 +152,14 @@ func main() {
 			if changeErr == nil {
 				changeErr = err
 			}
-			serviceResults <- serviceResult{installed, running, startup, changeErr}
+			serviceResults <- serviceResult{action: action, installed: installed, running: running, startup: startup, err: changeErr}
 		}()
 	}
 	updateService(0, false)
 	if state.LastID != "" {
 		native.MainText(0, state.LastID)
 	}
-	e.SetClipboardPublisher(func(items []clipboard.FileItem, batch clipboard.FormatBatch, seq uint32, read func(int, int64, []byte) (int, error)) error {
+	e.SetClipboardPublisher(func(items []clipboard.FileItem, batch clipboard.FormatBatch, seq uint32, read func(int, int64, []byte) (int, error)) (uint32, error) {
 		return native.PublishClipboardFiles(items, batch, seq, read)
 	})
 	e.Start()
@@ -238,7 +242,14 @@ func main() {
 		v.authPending = true
 		v.attemptPassword = &password
 	}
-	sendClipboard := func(sid, kind string, snapshot clipboard.Snapshot) error {
+	sendClipboard := func(sid, kind string, snapshot clipboard.Snapshot, observed uint32) error {
+		v := views[sid]
+		if v == nil {
+			return fmt.Errorf("連線已結束")
+		}
+		if !snapshot.Empty() {
+			snapshot.SyncMetadata = v.clipSync.Stamp(observed)
+		}
 		data, err := json.Marshal(struct {
 			Type string `json:"type"`
 			clipboard.Snapshot
@@ -246,7 +257,16 @@ func main() {
 		if err != nil {
 			return err
 		}
-		return e.Command(sid, data)
+		if err = e.Command(sid, data); err != nil {
+			return err
+		}
+		if !snapshot.Empty() {
+			v.clipPublished = observed
+			if !v.clipSync.Versioned {
+				lastClipboard = observed
+			}
+		}
+		return nil
 	}
 	updateClipboard := func(sid string, v *viewState) {
 		v.setClipboardAllowed(v.clipBatch && v.clip && v.role >= int(auth.RoleStandard))
@@ -255,11 +275,12 @@ func main() {
 	pasteClipboard := func(sid, kind string, v *viewState) {
 		var snapshot clipboard.Snapshot
 		var err error
-		if !clipboard.IsRemoteSequence(clipboard.GetSequenceNumber()) {
-			snapshot, _, err = e.CaptureClipboard(sid, e.ClipboardLimit(sid), v.clipboardGrant())
+		observed := clipboard.GetSequenceNumber()
+		if !clipboard.IsRemoteSequence(observed) && (kind != "clipboard_batch_key" || observed != v.clipPublished) {
+			snapshot, observed, err = e.CaptureClipboard(sid, e.ClipboardLimit(sid), v.clipboardGrant())
 		}
 		if err == nil {
-			err = sendClipboard(sid, kind, snapshot)
+			err = sendClipboard(sid, kind, snapshot, observed)
 		}
 		if err != nil {
 			native.Text(sid, err.Error())
@@ -295,6 +316,9 @@ func main() {
 				message = "設定未完成：" + service.err.Error()
 			}
 			native.DesktopService(serviceInstalled, serviceRunning, startupEnabled, false, message)
+			if service.action != 0 && service.err != nil {
+				native.Error(message)
+			}
 			e.DisplayChanged()
 		default:
 		}
@@ -350,6 +374,7 @@ func main() {
 					err = e.SaveSettings(s)
 				}
 				if err != nil {
+					native.MainText(7, "")
 					native.Error("無法儲存設定：" + err.Error())
 				} else {
 					native.Settings(e.Settings())
@@ -358,6 +383,7 @@ func main() {
 					if ev.A != 0 {
 						native.MainText(4, "")
 					}
+					native.MainText(6, "")
 				}
 			case 11:
 				native.Settings(e.Settings())
@@ -506,7 +532,7 @@ func main() {
 				case "error":
 					native.Error(msg.Text)
 				case "open":
-					v := &viewState{deviceID: msg.Text, server: e.Settings().Server, numbers: map[string]int{}, clip: e.Settings().Clipboard}
+					v := &viewState{deviceID: msg.Text, server: e.Settings().Server, numbers: map[string]int{}, clip: e.Settings().Clipboard, clipPublished: clipboard.GetSequenceNumber()}
 					if pendingTab != "" && pendingID == msg.Text {
 						v.autoPassword, v.server = pendingPassword, pendingServer
 						pendingPassword, pendingServer = "", ""
@@ -586,7 +612,7 @@ func main() {
 						v.attemptPassword = nil
 						refreshHistory()
 						send(msg.Session, map[string]any{"type": "history_wallpaper_request"})
-						send(msg.Session, map[string]any{"type": "clipboard_batch_hello"})
+						send(msg.Session, map[string]any{"type": "clipboard_batch_hello", "clipboardProtocol": 2})
 						native.Authenticated(msg.Session, m.Role)
 						native.Clipboard(msg.Session, v.clip)
 						native.Text(msg.Session, fmt.Sprintf("已授權：%d", m.Role))
@@ -634,24 +660,42 @@ func main() {
 					case "operation_error", "control_denied":
 						native.Text(msg.Session, m.Message)
 					case "native_clipboard_batch_ready":
+						v.clipSync.Configure(m.SyncMetadata)
 						v.clipBatch = true
 						updateClipboard(msg.Session, v)
+					case "clipboard_ack", "clipboard_conflict":
+						if seq, ok := v.clipSync.Observe(m.SyncMetadata, true); ok && clipboard.GetSequenceNumber() == seq {
+							lastClipboard = seq
+						}
+					case "clipboard_retry":
+						if seq, ok := v.clipSync.Observe(m.SyncMetadata, true); ok && v.clipPublished == seq {
+							v.clipPublished = seq - 1
+						}
 					case "clipboard_batch":
 						expected := lastClipboard
+						if current := clipboard.GetSequenceNumber(); clipboard.IsRemoteSequence(current) {
+							expected = current
+						}
 						if v.clipAllowed.Load() {
 							if m.Files == nil {
 								if seq, err := clipboard.WriteBatch(m.Batch, expected); err == nil {
 									lastClipboard = seq
+									v.clipSync.Observe(m.SyncMetadata, false)
 								}
 							} else if err := m.Files.Validate(e.Settings().UploadGiB << 30); err == nil {
 								id := m.Files.ID
 								grant := v.clipboardGrant()
-								err := native.PublishClipboardFiles(m.Files.Items, m.Batch, expected, func(item int, offset int64, data []byte) (int, error) {
+								seq, err := native.PublishClipboardFiles(m.Files.Items, m.Batch, expected, func(item int, offset int64, data []byte) (int, error) {
 									return e.ReadClipboardFile(msg.Session, id, item, offset, data, grant)
 								})
 								if err == nil {
-									lastClipboard = clipboard.GetSequenceNumber()
+									lastClipboard = seq
+									v.clipSync.Observe(m.SyncMetadata, false)
+								} else if clipboard.GetSequenceNumber() == expected {
+									native.Text(msg.Session, "無法接收檔案／資料夾剪貼簿："+err.Error())
 								}
+							} else {
+								native.Text(msg.Session, "檔案／資料夾剪貼簿超過上限或路徑格式不支援："+err.Error())
 							}
 						}
 					case "members_update":
@@ -676,13 +720,22 @@ func main() {
 		if time.Since(clipTimer) > 100*time.Millisecond {
 			clipTimer = time.Now()
 			seq := clipboard.GetSequenceNumber()
-			lastClipboard = seq
 			if !clipboard.IsRemoteSequence(seq) {
 				for sid, v := range views {
 					if v.clipAllowed.Load() && v.active && native.IsActive(sid) && seq != v.clipPublished {
 						snapshot, observed, err := e.CaptureClipboard(sid, e.ClipboardLimit(sid), v.clipboardGrant())
-						if err == nil && (snapshot.Empty() || sendClipboard(sid, "clipboard_batch", snapshot) == nil) {
+						if err == nil && !snapshot.Empty() {
+							err = sendClipboard(sid, "clipboard_batch", snapshot, observed)
+						}
+						if err != nil && (v.clipErrorSeq != seq || v.clipError != err.Error()) {
+							v.clipErrorSeq, v.clipError = seq, err.Error()
+							native.Text(sid, "無法同步本機剪貼簿："+err.Error())
+						}
+						if err == nil {
 							v.clipPublished = observed
+							if snapshot.Empty() {
+								lastClipboard = observed
+							}
 						}
 						break
 					}
@@ -695,57 +748,5 @@ func main() {
 	}
 }
 func keyCode(vk int, extended bool, scan int) string {
-	if vk >= 0x41 && vk <= 0x5a {
-		return "Key" + string(rune(vk))
-	}
-	if vk >= 0x30 && vk <= 0x39 {
-		return "Digit" + string(rune(vk))
-	}
-	if vk >= 0x70 && vk <= 0x87 {
-		return fmt.Sprintf("F%d", vk-0x6f)
-	}
-	if vk >= 0x60 && vk <= 0x69 {
-		return fmt.Sprintf("Numpad%d", vk-0x60)
-	}
-	switch vk {
-	case 0xA0:
-		return "ShiftLeft"
-	case 0xA1:
-		return "ShiftRight"
-	case 0xA2:
-		return "ControlLeft"
-	case 0xA3:
-		return "ControlRight"
-	case 0xA4:
-		return "AltLeft"
-	case 0xA5:
-		return "AltRight"
-	case 16:
-		if scan == 0x36 {
-			return "ShiftRight"
-		}
-		return "ShiftLeft"
-	case 17:
-		if extended {
-			return "ControlRight"
-		}
-		return "ControlLeft"
-	case 18:
-		if extended {
-			return "AltRight"
-		}
-		return "AltLeft"
-	case 13:
-		if extended {
-			return "NumpadEnter"
-		}
-		return "Enter"
-	}
-	codes := []string{"Backspace", "Tab", "Escape", "Space", "PageUp", "PageDown", "End", "Home", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Insert", "Delete", "CapsLock", "NumLock", "ScrollLock", "MetaLeft", "MetaRight", "ContextMenu", "Semicolon", "Equal", "Comma", "Minus", "Period", "Slash", "Backquote", "BracketLeft", "Backslash", "BracketRight", "Quote", "NumpadMultiply", "NumpadAdd", "NumpadSubtract", "NumpadDecimal", "NumpadDivide", "PrintScreen", "Pause"}
-	for _, c := range codes {
-		if value, ok := input.CodeToVK(c); ok && int(value) == vk {
-			return c
-		}
-	}
-	return ""
+	return input.VKToCode(vk, extended, scan)
 }

@@ -164,7 +164,7 @@ func (e *Engine) ReadClipboardFile(sid, offer string, item int, offset int64, da
 	return p.readClipboardFile(offer, item, offset, data, allowed)
 }
 
-type ClipboardPublisher func([]clipboard.FileItem, clipboard.FormatBatch, uint32, func(int, int64, []byte) (int, error)) error
+type ClipboardPublisher func([]clipboard.FileItem, clipboard.FormatBatch, uint32, func(int, int64, []byte) (int, error)) (uint32, error)
 
 // SetClipboardPublisher installs the App's UI-thread OLE publisher before Start.
 func (e *Engine) SetClipboardPublisher(publisher ClipboardPublisher) {
@@ -243,10 +243,10 @@ func (p *Peer) InstallNativeClipboard(snapshot clipboard.Snapshot, expected uint
 			done <- result{err: fmt.Errorf("剪貼簿未授權或已逾時")}
 			return
 		}
-		err := e.clipboardPublisher(snapshot.Files.Items, snapshot.Batch, expected, func(item int, offset int64, data []byte) (int, error) {
+		sequence, err := e.clipboardPublisher(snapshot.Files.Items, snapshot.Batch, expected, func(item int, offset int64, data []byte) (int, error) {
 			return p.readClipboardFile(snapshot.Files.ID, item, offset, data, allowed)
 		})
-		done <- result{sequence: clipboard.GetSequenceNumber(), err: err}
+		done <- result{sequence: sequence, err: err}
 	}})
 	select {
 	case response := <-done:

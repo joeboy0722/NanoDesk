@@ -2,6 +2,7 @@ package clipboard
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -36,7 +37,7 @@ func NewFileOffer(paths []string, maxBytes int64) (*FileOffer, error) {
 	for _, root := range paths {
 		root = filepath.Clean(root)
 		if !filepath.IsAbs(root) || filepath.Dir(root) == root {
-			return nil, fmt.Errorf("invalid clipboard root %q", root)
+			return nil, fmt.Errorf("檔案剪貼簿來源路徑不支援")
 		}
 		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
@@ -47,22 +48,25 @@ func NewFileOffer(paths []string, maxBytes int64) (*FileOffer, error) {
 				return err
 			}
 			if !offerFileType(info) {
-				return fmt.Errorf("unsupported clipboard entry %q", path)
+				return fmt.Errorf("資料夾包含連結、雲端佔位檔或其他不支援的項目")
 			}
 			name, err := filepath.Rel(filepath.Dir(root), path)
 			if err != nil {
-				return err
+				return fmt.Errorf("無法建立檔案剪貼簿相對路徑")
 			}
 			key := strings.ToUpper(name)
-			if names[key] || len(offer.items) >= maxFileDropPaths {
-				return fmt.Errorf("duplicate or excessive clipboard entries")
+			if names[key] {
+				return fmt.Errorf("選取的資料夾包含重複項目")
+			}
+			if len(offer.items) >= maxFileDropPaths {
+				return fmt.Errorf("檔案／資料夾超過 %d 項上限", maxFileDropPaths)
 			}
 			names[key] = true
 			item := FileItem{Name: name, Directory: info.IsDir()}
 			if !item.Directory {
 				item.Size = info.Size()
 				if item.Size < 0 || item.Size > maxBytes-total {
-					return fmt.Errorf("clipboard transfer exceeds size limit")
+					return fmt.Errorf("檔案／資料夾總大小超過設定的傳輸上限")
 				}
 				total += item.Size
 			}
@@ -71,6 +75,10 @@ func NewFileOffer(paths []string, maxBytes int64) (*FileOffer, error) {
 			return nil
 		})
 		if err != nil {
+			var pathError *os.PathError
+			if errors.As(err, &pathError) {
+				return nil, fmt.Errorf("無法讀取來源檔案／資料夾：%w", pathError.Err)
+			}
 			return nil, err
 		}
 	}
@@ -122,7 +130,7 @@ func ValidateFileItems(items []FileItem, maxBytes int64) error {
 	for _, item := range items {
 		wide, err := syscall.UTF16FromString(item.Name)
 		if err != nil || len(wide) > 260 {
-			return fmt.Errorf("invalid clipboard item name")
+			return fmt.Errorf("檔案／資料夾相對路徑超過 259 字元或名稱無效")
 		}
 		for _, component := range strings.Split(item.Name, "\\") {
 			if component == "" || strings.ContainsAny(component, "/:*?<>|\"") ||

@@ -19,6 +19,7 @@ var (
 	registerFormat = user32.NewProc("RegisterClipboardFormatW")
 	createWindow   = user32.NewProc("CreateWindowExW")
 	destroyWindow  = user32.NewProc("DestroyWindow")
+	clipboardOwner = user32.NewProc("GetClipboardOwner")
 )
 
 var remoteSequence atomic.Uint32
@@ -71,11 +72,43 @@ func ReadBatch() (FormatBatch, uint32, error) {
 		if ptr == 0 {
 			continue
 		}
-		batch[format.name] = append([]byte(nil), unsafe.Slice((*byte)(unsafe.Pointer(ptr)), int(size))...)
+		data := append([]byte(nil), unsafe.Slice((*byte)(unsafe.Pointer(ptr)), int(size))...)
 		procGlobalUnlock.Call(handle)
-		remaining -= size
+		// GlobalSize is allocation capacity, not the actual string length.
+		// An invalid auxiliary preview must not discard a valid file/folder offer.
+		if normalized := portableFormat(format.name, data); normalized != nil {
+			batch[format.name] = normalized
+			remaining -= size
+		}
 	}
 	return batch, GetSequenceNumber(), nil
+}
+
+func portableFormat(name string, data []byte) []byte {
+	switch name {
+	case "UnicodeText":
+		end := -1
+		for i := 0; i+1 < len(data); i += 2 {
+			if data[i] == 0 && data[i+1] == 0 {
+				end = i + 2
+				break
+			}
+		}
+		if end < 0 {
+			return nil
+		}
+		data = data[:end]
+	case "HTML Format", "Rich Text Format":
+		end := bytes.IndexByte(data, 0)
+		if end < 0 {
+			return nil
+		}
+		data = data[:end+1]
+	}
+	if (FormatBatch{name: data}).Validate() != nil {
+		return nil
+	}
+	return data
 }
 
 func (batch FormatBatch) Validate() error {
@@ -164,7 +197,12 @@ func WriteBatch(batch FormatBatch, expected uint32) (uint32, error) {
 	if opened == 0 {
 		return 0, fmt.Errorf("open clipboard: %w", err)
 	}
-	defer procCloseClipboard.Call()
+	clipboardOpen := true
+	defer func() {
+		if clipboardOpen {
+			procCloseClipboard.Call()
+		}
+	}()
 	if GetSequenceNumber() != expected {
 		return 0, fmt.Errorf("clipboard changed before update")
 	}
@@ -177,13 +215,23 @@ func WriteBatch(batch FormatBatch, expected uint32) (uint32, error) {
 		}
 		allocations[i].handle = 0
 	}
+	// Closing synthesizes extra standard text formats and advances the sequence.
+	// Record the final version, or the watcher echoes our own write as local.
+	if closed, _, err := procCloseClipboard.Call(); closed == 0 {
+		return 0, fmt.Errorf("close clipboard: %w", err)
+	}
+	clipboardOpen = false
 	seq := GetSequenceNumber()
+	if currentOwner, _, _ := clipboardOwner.Call(); currentOwner != owner {
+		return 0, fmt.Errorf("clipboard changed after update")
+	}
 	MarkRemoteSequence(seq)
 	return seq, nil
 }
 
 // Snapshot represents one clipboard change, including any accompanying formats.
 type Snapshot struct {
+	SyncMetadata
 	Batch FormatBatch        `json:"batch,omitempty"`
 	Files *ClipboardManifest `json:"files,omitempty"`
 }

@@ -8,10 +8,11 @@ import (
 
 type secureTestInput struct {
 	fakeInput
-	sas int
+	sas, locks int
 }
 
 func (s *secureTestInput) SendSecureAttention() error { s.sas++; return nil }
+func (s *secureTestInput) LockDesktop() error         { s.locks++; return nil }
 func TestSecureAttentionRequiresAdminAndControl(t *testing.T) {
 	for _, role := range []auth.Role{auth.RoleView, auth.RoleStandard, auth.RoleAdmin} {
 		h := testHub(t)
@@ -19,11 +20,12 @@ func TestSecureAttentionRequiresAdminAndControl(t *testing.T) {
 		h.inputCtrl = device
 		client := testClient(t, h, role)
 		h.handleClientCommand(client, []byte(`{"type":"special_key","key":"ctrl_alt_del"}`))
+		h.handleClientCommand(client, []byte(`{"type":"special_key","key":"win_l"}`))
 		want := 0
 		if role == auth.RoleAdmin {
 			want = 1
 		}
-		if device.sas != want {
+		if device.sas != want || device.locks != want {
 			t.Fatalf("role=%d secure attention calls=%d", role, device.sas)
 		}
 	}
@@ -33,7 +35,8 @@ func TestSecureAttentionRequiresAdminAndControl(t *testing.T) {
 	c := testClient(t, h, auth.RoleAdmin)
 	c.authed = false
 	h.handleClientCommand(c, []byte(`{"type":"special_key","key":"ctrl_alt_del"}`))
-	if device.sas != 0 {
+	h.handleClientCommand(c, []byte(`{"type":"special_key","key":"win_l"}`))
+	if device.sas != 0 || device.locks != 0 {
 		t.Fatal("unauthorized secure attention reached broker")
 	}
 }

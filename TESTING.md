@@ -1,5 +1,50 @@
 # NanoDesk 驗證記錄
 
+## 2026-11-29 雙向剪貼簿覆蓋與資料夾回歸
+
+- 在私有 Windows 剪貼簿實際重現 WriteBatch 回傳版本早於 CloseClipboard 產生的最終版本，會令自己的同步寫入被誤判成本機變更。已改為關閉後讀取版本並確認 owner，再標記為遠端來源；回歸確認回傳值與最終版本一致，舊封包不能取代後續本機新複製。檔案 OLE 發布也回傳其已提交版本，避免呼叫者稍後讀到另一筆複製的版本並錯配內容。
+- 新增協商式 clipboardProtocol 2，使用被控端 Windows 剪貼簿版本作為條件寫入基準、每個來源的遞增 change ID 及確認／衝突／重試回覆。延遲的舊上傳不能跨過本機新複製或其他來源更新；同一來源可連續上傳尚未收到上一筆確認的新複製。寫入途中版本變更會回送衝突，暫時忙碌會自動重試。保留舊版協定相容，但完整保護要求兩端新版。
+- APP 不再每 100ms 無條件把本機新版本當成可覆寫基準，而是保護尚未送出／確認的本機新複製；舊確認不能解除較新複製的保護。新連線不主動推送本機既有內容；Ctrl+V 避免重新上傳已同步過的同一份內容。原有剪貼簿角色、共享及撤權／檔案讀取限制保留。
+- ReadBatch 依字串終止位置處理 Windows HGLOBAL 的配置空間，略過無法攜帶的附帶格式；不再讓多餘配置位元組或無效縮圖使整筆檔案／資料夾被接收端拒絕。保留接收端格式驗證。檔案／資料夾清單、傳送及安裝錯誤由原本靜默改為狀態訊息，同一版本／原因不重複洗訊息；來源錯誤不傳送來源絕對路徑。
+- 新增版本競爭測試：被控端先複製、較舊上傳稍後抵達；連續上傳、過期重播、寫入途中被另一筆複製打斷、暫時忙碌恢復；以及新版確認／版本 0／32-bit 回繞。core/clipboard、core/desktop 及 app/engine race 回歸通過。
+- 新增真實 Windows Shell 檔案系統 DropTarget 測試，驗證中文資料夾、子資料夾、空資料夾及檔案內容；涵蓋 CF_HDROP 來源讀取、清單建立、PublishClipboardFiles、OleSetClipboard／OleGetClipboard 與貼上，並加入無效縮圖和配置尾端非零資料的回歸。OLE 測試在子程序建立私有 window station／desktop，不變更使用者剪貼簿。另驗證遠端 OLE 讀取不會被誤認為本機新複製。
+- app/engine 的實際雙向 WebRTC 檔案傳輸測試擴充為中文資料夾、子資料夾、空資料夾及巢狀檔案索引，兩個方向通過；Web transport race 與 app／native／engine／desktop focused vet 通過。尚未以使用者發生問題的原始資料夾完成跨實體電腦驗收，因此不把所有廠商／所有資料夾情境宣告為已驗收。
+- 本次重建 APP 及使用共用剪貼簿核心的 Web，更新 BUILD-SIZES.txt；Server 未變更、重建或部署。
+
+## 2026-11-29 擴充鍵、組合鍵與滑鼠側鍵
+
+- APP 與被控端共用 VK／code 對應，補 F13～F24、瀏覽器、音量／媒體、啟動鍵、可辨識的 IME／OEM／傳統擴充鍵。擷取過濾器由同一對應表初始化，未知／保留／IME process／packet 事件不再被低階 hook 吞掉。僅觀看角色不攔截鍵盤，控制角色仍只在已授權遠端畫面取得焦點時攔截。
+- 支援 XBUTTON1／2 的按下、放開、滑鼠擷取、跨視窗拖動及失焦釋放，並更新 SYSTEM broker 驗證範圍。數字鍵盤 Enter 保留獨立 extended 身分；NumLock 關閉時由 scan code 辨識數字鍵盤，注入時使用實體 keypad scan；修正 Divide／PrintScreen／CapsLock 的擴充鍵標記。
+- 為自行注入的鍵鼠事件加入標記，避免 APP 回送；其他工具產生的標準鍵盤巨集可轉送。WM_APPCOMMAND 功能命令由原生 APP 擷取並經原有角色／主控權檢查傳送，支援前景程式的媒體、麥克風及編輯等命令；訊息有範圍驗證及逾時，避免對 NanoDesk viewer 自行回送。
+- 快捷鍵選單增加鎖定遠端電腦（Win+L），僅完全控制且持有主控權可用；一般控制的 Win+L 組合在任意按鍵順序下均受限制，放開不阻擋。Ctrl+Alt+Del 沿用服務及原有 Windows 原則限制。沒有為測試鎖定使用者電腦或修改系統原則。
+- core/input、core/securedesktop、core/desktop、app/engine race 測試通過，涵蓋對應往返、keypad、五鍵滑鼠注入格式／放開、broker 邊界、一般／完全控制／僅觀看及主控權、SAS／鎖定權限。原生 TestWorkspaceWindows 通過，使用真實 HWND、焦點及訊息，但低階鍵盤 callback 使用合成結構，且替換前景 HWND 查詢以避開 Windows 前景啟用限制；不是實體硬體或所有驅動驗收。已驗證組合鍵事件順序、軟體巨集與自行注入回送排除、側鍵事件、HID 命令及失焦釋放。
+- app／native／engine／desktop／securedesktop focused vet 通過；直接 vet core/input 仍回報 override.go 既有兩處 Win32 callback unsafe.Pointer 警告。未重跑未變更的 capture／既有 GDI 失敗，不宣稱全套測試全綠。實體遠端、服務鎖定操作及各廠商 Fn／私有 HID 仍待實機驗收。
+- 重新建置 APP 與 Web：Web 使用共用輸入／桌面核心，因此同步更新。Server 不依賴此次修改的套件，未重建或部署伺服器。兩端 APP 及被控端已安裝服務需更新後才能使用全部新增功能。
+
+## 2026-11-29 服務更新參數與自啟動勾選狀態
+
+- 修正既有服務更新漏填 ServiceType：CreateService 會補預設值，UpdateConfig 則直接把 0 傳給 ChangeServiceConfig；改為明確使用 SERVICE_WIN32_OWN_PROCESS。服務更新、檔案安裝、復原、權限及啟動錯誤補上失敗階段。此工具未持有 Windows 提升權限，尚未實際執行管理員更新驗收。
+- 唯讀查到使用者的 NanoDesk 登入排程已存在且 Ready，XML 匯出省略預設為 true 的 Settings.Enabled／LogonTrigger.Enabled。decodeTask 現在套用 Windows 預設值，再解析明確設定；新增缺省、明確停用與明確啟用回歸。以修正版 StartupEnabled 在實際使用者身分唯讀查詢既有排程，結果 enabled=true、error=nil，沒有更動排程。
+- 設定頁分別顯示鎖定畫面服務及 APP 登入自啟動兩行狀態，勾選框標明 APP。原生視窗回歸涵蓋服務運作但 APP 自啟動未啟用，以及已啟用兩種情況。
+- securedesktop 全套 race、原生 TestWorkspaceWindows race（3.761 秒）、app／securedesktop／native vet、diff check 通過。只重建 APP；沒有重啟使用者 APP、更新已安裝服務或重新開機。
+
+## 2026-11-29 自啟動失敗修正
+
+- 首次查詢不存在的排程時，辨識 Windows 本地化的找不到檔案／路徑訊息，回傳尚未啟用；不再因無法讀取 System32\Tasks 而誤報 exit status 1。保留存取拒絕等其他錯誤，避免覆寫未驗證的排程。
+- 排程檔改用帶 BOM 的 UTF-16LE，宣告與資料一致。Windows Task Scheduler 的記憶體內 TaskDefinition.XmlText 原生解析通過；沒有建立測試排程。原本 UTF-8 宣告透過此 BSTR 解析路徑會重現 unable to switch the encoding，這不代表已確認使用者實際 schtasks 失敗的唯一原因。
+- 排程建立／移除／查詢錯誤保留 Windows 原始說明及操作名稱，支援 OEM 字碼頁與 UTF-16 輸出；使用者操作失敗會顯示完整錯誤對話框。
+- `go test -race -buildvcs=false ./core/securedesktop -count=1 -timeout 60s`、`go vet ./app ./core/securedesktop` 通過；包含實際查詢隨機不存在排程及原生 XML 解析。只重建 NanoDesk-App.exe 並更新 BUILD-SIZES.txt；伺服器與 Web 未重建。尚未以提升權限註冊真實自啟動排程或重新登入／開機驗收。
+
+## 2026-11-29 系統匣與主視窗關閉行為
+
+先提交目前服務版為本機備份 `41c60d6`，標記 `backup/pre-system-tray-20261129`，再開始修改。
+
+- 主視窗 X／Alt+F4 只隱藏至系統匣，不送出離開事件、不儲存／捨棄設定、不結束遠端分頁；同時隱藏目前開啟的原生獨立視窗並釋放操作焦點／按鍵。雙擊圖示、鍵盤啟用圖示或右鍵「開啟」還原；「離開」才進入確認、儲存及關閉流程。個別遠端視窗的關閉語意維持。
+- 使用 Windows 通知區域圖示；處理 Explorer 的 `TaskbarCreated` 重新加入圖示，圖示建立失敗時保留可見主視窗並重試。只對提升權限視窗開放圖示回呼與 taskbar 重建訊息，不開放 `WM_COMMAND`。離開時刪除圖示、取消重試計時器，優先送出程序退出事件。
+- 儲存後離開須等後端保存成功；保存失敗或取消保留程式執行。登入自動啟動改為隱藏至系統匣。Windows 結束工作階段仍正常清理，並在主視窗系統選單提供明確的「離開 NanoDesk」。
+- 啟用 `NANODESK_TEST_WORKSPACE_GUI=1` 的 `TestWorkspaceWindows` 通過 race 檢查（3.811 秒，測試本體 2.40 秒）。使用真實 Win32 視窗／訊息，僅替換 shell 圖示 API 的成功／失敗結果；驗證主視窗隱藏與雙擊／開啟還原、獨立遠端視窗保留、重建通知、圖示失敗不隱藏、右鍵選單文字、未儲存設定隱藏、離開取消、保存失敗／成功及圖示刪除。沒有以測試模擬結果宣稱已實際重啟使用者的 Explorer。
+- `go test -race -buildvcs=false ./app/native ./app/engine ./core/securedesktop ./core/desktop ./core/input -count=1 -timeout 180s`、相關套件 vet 及新版 APP 的 `TestConfiguredAppExport` 通過。`build.ps1` 重建三個 EXE 成功，Web 為 7,977,984 bytes；本次未更動擷取器，也未重跑先前失敗的 GDI 測試或宣稱全套回歸全綠。
+
 ## 2026-11-29 鎖定畫面服務實作（待管理員實機驗收）
 
 先建立本機備份提交 `4330a3c` 與標記 `backup/pre-lockscreen-support-20261129`，再於 `codex/lockscreen-support` 分支修改。原有執行檔另保留於本機、不納入 Git 的 `nanodesk-diagnostics/pre-lockscreen-4330a3c/`。

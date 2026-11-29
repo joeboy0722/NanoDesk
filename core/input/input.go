@@ -2,6 +2,7 @@ package input
 
 import (
 	"fmt"
+	"os"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -10,12 +11,19 @@ import (
 )
 
 var (
-	modUser32            = syscall.NewLazyDLL("user32.dll")
-	procSendInput        = modUser32.NewProc("SendInput")
-	procGetSystemMetrics = modUser32.NewProc("GetSystemMetrics")
+	modUser32               = syscall.NewLazyDLL("user32.dll")
+	procSendInput           = modUser32.NewProc("SendInput")
+	procGetSystemMetrics    = modUser32.NewProc("GetSystemMetrics")
+	procForegroundWindow    = modUser32.NewProc("GetForegroundWindow")
+	procSendMessageTimeout  = modUser32.NewProc("SendMessageTimeoutW")
+	procWindowThreadProcess = modUser32.NewProc("GetWindowThreadProcessId")
+	procGetClassName        = modUser32.NewProc("GetClassNameW")
+	procLockWorkStation     = modUser32.NewProc("LockWorkStation")
 )
 
 const (
+	// Distinguish our own injected events from user macros in the APP hook.
+	InjectedInputTag = 0x4e444b59
 	// 系統指標 (用於取得多螢幕虛擬桌面範圍)
 	SM_XVIRTUALSCREEN  = 76
 	SM_YVIRTUALSCREEN  = 77
@@ -34,6 +42,8 @@ const (
 	MOUSEEVENTF_RIGHTUP     = 0x0010
 	MOUSEEVENTF_MIDDLEDOWN  = 0x0020
 	MOUSEEVENTF_MIDDLEUP    = 0x0040
+	MOUSEEVENTF_XDOWN       = 0x0080
+	MOUSEEVENTF_XUP         = 0x0100
 	MOUSEEVENTF_WHEEL       = 0x0800
 	MOUSEEVENTF_HWHEEL      = 0x1000
 	MOUSEEVENTF_VIRTUALDESK = 0x4000
@@ -45,6 +55,49 @@ const (
 	KEYEVENTF_UNICODE     = 0x0004
 	KEYEVENTF_SCANCODE    = 0x0008
 )
+
+func ValidAppCommand(command int) bool { return command >= 1 && command <= 54 }
+
+func (c *InputController) LockDesktop() error {
+	if globalOverride.IsOverridden() {
+		return nil
+	}
+	ok, _, err := procLockWorkStation.Call()
+	if ok == 0 {
+		return fmt.Errorf("遠端鎖定失敗：%v", err)
+	}
+	return nil
+}
+
+// Preserve HID commands with no virtual-key equivalent on the bound desktop.
+func (c *InputController) SendAppCommand(command int) error {
+	if !ValidAppCommand(command) {
+		return fmt.Errorf("unsupported application command")
+	}
+	if globalOverride.IsOverridden() {
+		return nil
+	}
+	window, _, _ := procForegroundWindow.Call()
+	if window == 0 {
+		return fmt.Errorf("遠端目前沒有可接收功能鍵的前景視窗")
+	}
+	var process uint32
+	procWindowThreadProcess.Call(window, uintptr(unsafe.Pointer(&process)))
+	var class [128]uint16
+	procGetClassName.Call(window, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
+	className := syscall.UTF16ToString(class[:])
+	// The broker is a different process from the APP, so PID alone cannot
+	// prevent an application command from echoing through another viewer.
+	if process == uint32(os.Getpid()) || className == "NDMain" || className == "NDDetached" {
+		return fmt.Errorf("請先將遠端焦點切換至要操作的應用程式")
+	}
+	var result uintptr
+	ok, _, err := procSendMessageTimeout.Call(window, 0x0319, window, uintptr(command)<<16, 0x22, 1000, uintptr(unsafe.Pointer(&result)))
+	if ok == 0 {
+		return fmt.Errorf("遠端功能鍵傳送失敗：%v", err)
+	}
+	return nil
+}
 
 // Win32 MOUSEINPUT 結構
 type MOUSEINPUT struct {
@@ -198,6 +251,7 @@ func (c *InputController) MoveMouseAbsolute(monX, monY, monW, monH int, normX, n
 	var input INPUT
 	input.Type = INPUT_MOUSE
 	mi := (*MOUSEINPUT)(unsafe.Pointer(&input.Ki[0]))
+	mi.DwExtraInfo = InjectedInputTag
 	mi.Dx = normX65535
 	mi.Dy = normY65535
 	mi.DwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK
@@ -205,7 +259,40 @@ func (c *InputController) MoveMouseAbsolute(monX, monY, monW, monH int, normX, n
 	return c.sendInputs([]INPUT{input})
 }
 
-// MouseButton 觸發滑鼠按鍵 (button: 0=左鍵, 1=中鍵, 2=右鍵)
+func mouseButtonInput(button int, down bool) (INPUT, bool) {
+	var event INPUT
+	event.Type = INPUT_MOUSE
+	mi := (*MOUSEINPUT)(unsafe.Pointer(&event.Ki[0]))
+	mi.DwExtraInfo = InjectedInputTag
+	switch button {
+	case 0:
+		mi.DwFlags = MOUSEEVENTF_LEFTUP
+		if down {
+			mi.DwFlags = MOUSEEVENTF_LEFTDOWN
+		}
+	case 1:
+		mi.DwFlags = MOUSEEVENTF_MIDDLEUP
+		if down {
+			mi.DwFlags = MOUSEEVENTF_MIDDLEDOWN
+		}
+	case 2:
+		mi.DwFlags = MOUSEEVENTF_RIGHTUP
+		if down {
+			mi.DwFlags = MOUSEEVENTF_RIGHTDOWN
+		}
+	case 3, 4:
+		mi.DwFlags = MOUSEEVENTF_XUP
+		if down {
+			mi.DwFlags = MOUSEEVENTF_XDOWN
+		}
+		mi.MouseData = uint32(button - 2)
+	default:
+		return INPUT{}, false
+	}
+	return event, true
+}
+
+// MouseButton: 0=left, 1=middle, 2=right, 3=X1/back, 4=X2/forward.
 func (c *InputController) MouseButton(button int, isDown bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -213,36 +300,12 @@ func (c *InputController) MouseButton(button int, isDown bool) error {
 		return nil
 	}
 
-	var flag uint32
-	switch button {
-	case 0: // 左鍵
-		if isDown {
-			flag = MOUSEEVENTF_LEFTDOWN
-		} else {
-			flag = MOUSEEVENTF_LEFTUP
-		}
-	case 1: // 中鍵
-		if isDown {
-			flag = MOUSEEVENTF_MIDDLEDOWN
-		} else {
-			flag = MOUSEEVENTF_MIDDLEUP
-		}
-	case 2: // 右鍵
-		if isDown {
-			flag = MOUSEEVENTF_RIGHTDOWN
-		} else {
-			flag = MOUSEEVENTF_RIGHTUP
-		}
-	default:
+	event, ok := mouseButtonInput(button, isDown)
+	if !ok {
 		return nil
 	}
 
-	var input INPUT
-	input.Type = INPUT_MOUSE
-	mi := (*MOUSEINPUT)(unsafe.Pointer(&input.Ki[0]))
-	mi.DwFlags = flag
-
-	if err := c.sendInputs([]INPUT{input}); err != nil {
+	if err := c.sendInputs([]INPUT{event}); err != nil {
 		return err
 	}
 	if isDown {
@@ -267,6 +330,7 @@ func (c *InputController) MouseWheel(deltaX, deltaY int) error {
 		input.Type = INPUT_MOUSE
 		mi := (*MOUSEINPUT)(unsafe.Pointer(&input.Ki[0]))
 		mi.DwFlags = MOUSEEVENTF_WHEEL
+		mi.DwExtraInfo = InjectedInputTag
 		// 瀏覽器 deltaY > 0 為向下滾動，Windows 中負值為向下
 		mi.MouseData = uint32(int32(-deltaY))
 		inputs = append(inputs, input)
@@ -278,6 +342,7 @@ func (c *InputController) MouseWheel(deltaX, deltaY int) error {
 		input.Type = INPUT_MOUSE
 		mi := (*MOUSEINPUT)(unsafe.Pointer(&input.Ki[0]))
 		mi.DwFlags = MOUSEEVENTF_HWHEEL
+		mi.DwExtraInfo = InjectedInputTag
 		mi.MouseData = uint32(int32(deltaX))
 		inputs = append(inputs, input)
 	}
@@ -287,6 +352,19 @@ func (c *InputController) MouseWheel(deltaX, deltaY int) error {
 
 // SendKey 注入鍵盤虛擬鍵 (VK Code)
 func (c *InputController) SendKey(vk uint16, isDown bool) error {
+	return c.SendKeyExtended(vk, isDown, false)
+}
+
+func (c *InputController) SendKeyCode(code string, down bool) error {
+	vk, ok := CodeToVK(code)
+	if !ok {
+		return fmt.Errorf("unsupported key code %q", code)
+	}
+	return c.SendKeyExtended(vk, down, code == "NumpadEnter")
+}
+
+// Extended is needed to distinguish the keypad Enter from the main Enter.
+func (c *InputController) SendKeyExtended(vk uint16, isDown, extended bool) error {
 	if isDown && globalOverride.IsOverridden() {
 		return nil
 	}
@@ -294,8 +372,11 @@ func (c *InputController) SendKey(vk uint16, isDown bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	input := keyboardInput(vk, isDown)
-	if err := c.sendInputs([]INPUT{input}); err != nil {
+	if vk == 0x0d && extended {
+		vk |= 0x100
+	}
+	event := keyboardInput(vk, isDown)
+	if err := c.sendInputs([]INPUT{event}); err != nil {
 		return err
 	}
 	if isDown {
@@ -312,8 +393,25 @@ func keyboardInput(vk uint16, down bool) INPUT {
 	var event INPUT
 	event.Type = INPUT_KEYBOARD
 	ki := (*KEYBDINPUT)(unsafe.Pointer(&event.Ki[0]))
+	ki.DwExtraInfo = InjectedInputTag
+	if vk == 0x10d {
+		vk = 0x0d
+		ki.DwFlags |= KEYEVENTF_EXTENDEDKEY
+	}
 	ki.WVk = vk
 	switch vk {
+	case 0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69:
+		ki.WScan = [...]uint16{0x52, 0x4f, 0x50, 0x51, 0x4b, 0x4c, 0x4d, 0x47, 0x48, 0x49}[vk-0x60]
+	case 0x6a:
+		ki.WScan = 0x37
+	case 0x6b:
+		ki.WScan = 0x4e
+	case 0x6d:
+		ki.WScan = 0x4a
+	case 0x6e:
+		ki.WScan = 0x53
+	case 0x6f:
+		ki.WScan = 0x35
 	case 0x10, 0xA0:
 		ki.WScan = 0x2A
 	case 0xA1:
@@ -355,6 +453,7 @@ func (c *InputController) TypeText(text string) error {
 		var inDown INPUT
 		inDown.Type = INPUT_KEYBOARD
 		kiDown := (*KEYBDINPUT)(unsafe.Pointer(&inDown.Ki[0]))
+		kiDown.DwExtraInfo = InjectedInputTag
 		kiDown.WScan = ch
 		kiDown.DwFlags = KEYEVENTF_UNICODE
 		inputs = append(inputs, inDown)
@@ -363,6 +462,7 @@ func (c *InputController) TypeText(text string) error {
 		var inUp INPUT
 		inUp.Type = INPUT_KEYBOARD
 		kiUp := (*KEYBDINPUT)(unsafe.Pointer(&inUp.Ki[0]))
+		kiUp.DwExtraInfo = InjectedInputTag
 		kiUp.WScan = ch
 		kiUp.DwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
 		inputs = append(inputs, inUp)
@@ -386,18 +486,9 @@ func (c *InputController) ReleaseAllKeys() {
 	}
 
 	for button := range c.pressedButtons {
-		var event INPUT
-		event.Type = INPUT_MOUSE
-		mi := (*MOUSEINPUT)(unsafe.Pointer(&event.Ki[0]))
-		switch button {
-		case 0:
-			mi.DwFlags = MOUSEEVENTF_LEFTUP
-		case 1:
-			mi.DwFlags = MOUSEEVENTF_MIDDLEUP
-		case 2:
-			mi.DwFlags = MOUSEEVENTF_RIGHTUP
+		if event, ok := mouseButtonInput(button, false); ok {
+			inputs = append(inputs, event)
 		}
-		inputs = append(inputs, event)
 	}
 	c.pressedButtons = make(map[int]bool)
 	c.pressedKeys = make(map[uint16]bool)
@@ -411,23 +502,11 @@ func (c *InputController) ReleaseAllKeys() {
 // 判斷是否為 Windows 擴展鍵 (Extended Key)
 func isExtendedKey(vk uint16) bool {
 	switch vk {
-	case 0xA3, // VK_RCONTROL
-		0xA5, // VK_RMENU
-		0x21, // VK_PRIOR (Page Up)
-		0x22, // VK_NEXT (Page Down)
-		0x23, // VK_END
-		0x24, // VK_HOME
-		0x25, // VK_LEFT
-		0x26, // VK_UP
-		0x27, // VK_RIGHT
-		0x28, // VK_DOWN
-		0x2D, // VK_INSERT
-		0x2E, // VK_DELETE
-		0x5B, // VK_LWIN
-		0x5C, // VK_RWIN
-		0x5D, // VK_APPS
-		0x90, // VK_NUMLOCK
-		0x14: // VK_CAPITAL
+	case 0xA3, 0xA5, // right Ctrl/Alt
+		0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E,
+		0x5B, 0x5C, 0x5D, 0x2c, 0x6f, 0x90, 0x03,
+		0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab, 0xac,
+		0xad, 0xae, 0xaf, 0xb0, 0xb1, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7:
 		return true
 	default:
 		return false
@@ -452,5 +531,6 @@ func (c *InputController) BlockedStandardKey(vk uint16, down bool) bool {
 	ctrl := pressed(0x11, 0xa2, 0xa3)
 	shift := pressed(0x10, 0xa0, 0xa1)
 	alt := pressed(0x12, 0xa4, 0xa5)
-	return (ctrl && shift && pressed(0x1b)) || (ctrl && alt && pressed(0x2e))
+	win := pressed(0x5b, 0x5c)
+	return (ctrl && shift && pressed(0x1b)) || (ctrl && alt && pressed(0x2e)) || (win && pressed(0x4c))
 }

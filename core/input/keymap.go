@@ -1,5 +1,7 @@
 package input
 
+import "fmt"
+
 // CodeToVK 將 Web KeyboardEvent.code 映射至 Windows 虛擬鍵碼 (VK Code)
 func CodeToVK(code string) (uint16, bool) {
 	vk, exists := codeMap[code]
@@ -85,4 +87,86 @@ var codeMap = map[string]uint16{
 	"NumpadDecimal":  0x6E, // .
 	"NumpadDivide":   0x6F, // /
 	"NumpadEnter":    0x0D, // Enter
+}
+
+func init() {
+	for i := 13; i <= 24; i++ {
+		codeMap[fmt.Sprintf("F%d", i)] = uint16(0x6f + i)
+	}
+	for code, vk := range map[string]uint16{
+		"Cancel": 0x03, "Clear": 0x0c, "KanaMode": 0x15,
+		"IMEOn": 0x16, "JunjaMode": 0x17, "FinalMode": 0x18, "Lang2": 0x19,
+		"IMEOff": 0x1a, "Convert": 0x1c, "NonConvert": 0x1d, "Accept": 0x1e, "ModeChange": 0x1f,
+		"Select": 0x29, "Print": 0x2a, "Execute": 0x2b, "Help": 0x2f, "Sleep": 0x5f,
+		"NumpadSeparator": 0x6c,
+		"OEMNumpadEqual":  0x92, "OEMFJMasshou": 0x93, "OEMFJTouroku": 0x94, "OEMFJLoya": 0x95, "OEMFJRoya": 0x96,
+		"BrowserBack": 0xa6, "BrowserForward": 0xa7, "BrowserRefresh": 0xa8,
+		"BrowserStop": 0xa9, "BrowserSearch": 0xaa, "BrowserFavorites": 0xab, "BrowserHome": 0xac,
+		"AudioVolumeMute": 0xad, "AudioVolumeDown": 0xae, "AudioVolumeUp": 0xaf,
+		"MediaTrackNext": 0xb0, "MediaTrackPrevious": 0xb1, "MediaStop": 0xb2, "MediaPlayPause": 0xb3,
+		"LaunchMail": 0xb4, "MediaSelect": 0xb5, "LaunchApp1": 0xb6, "LaunchApp2": 0xb7,
+		"OEMABNTC1": 0xc1, "OEMABNTC2": 0xc2, "OEM8": 0xdf, "OEMAX": 0xe1, "IntlBackslash": 0xe2,
+		"ICOHelp": 0xe3, "ICO00": 0xe4, "ICOClear": 0xe6,
+		"OEMReset": 0xe9, "OEMJump": 0xea, "OEMPA1": 0xeb, "OEMPA2": 0xec, "OEMPA3": 0xed,
+		"OEMWSCtrl": 0xee, "OEMCUSel": 0xef, "OEMAttn": 0xf0, "OEMFinish": 0xf1,
+		"OEMCopy": 0xf2, "OEMAuto": 0xf3, "OEMEnlw": 0xf4, "OEMBackTab": 0xf5,
+		"Attn": 0xf6, "CrSel": 0xf7, "ExSel": 0xf8, "EraseEof": 0xf9,
+		"Play": 0xfa, "ZoomToggle": 0xfb, "PA1": 0xfd, "OEMClear": 0xfe,
+	} {
+		codeMap[code] = vk
+	}
+	for code, vk := range codeMap {
+		if code != "NumpadEnter" {
+			vkCodes[vk] = code
+		}
+	}
+}
+
+var vkCodes = map[uint16]string{}
+
+// VKToCode is shared by APP conversion and the native hook's capture filter.
+// Unknown, reserved, packet and IME-process keys stay local instead of being swallowed.
+func VKToCode(vk int, extended bool, scan int) string {
+	// NumLock-off keypad events use navigation VKs but retain keypad scans.
+	if !extended {
+		for _, key := range []struct {
+			vk, scan int
+			code     string
+		}{
+			{0x2d, 0x52, "Numpad0"}, {0x23, 0x4f, "Numpad1"}, {0x28, 0x50, "Numpad2"},
+			{0x22, 0x51, "Numpad3"}, {0x25, 0x4b, "Numpad4"}, {0x0c, 0x4c, "Numpad5"},
+			{0x27, 0x4d, "Numpad6"}, {0x24, 0x47, "Numpad7"}, {0x26, 0x48, "Numpad8"},
+			{0x21, 0x49, "Numpad9"}, {0x2e, 0x53, "NumpadDecimal"},
+		} {
+			if vk == key.vk && scan == key.scan {
+				return key.code
+			}
+		}
+	}
+	switch vk {
+	case 0x10:
+		if scan == 0x36 {
+			return "ShiftRight"
+		}
+		return "ShiftLeft"
+	case 0x11:
+		if extended {
+			return "ControlRight"
+		}
+		return "ControlLeft"
+	case 0x12:
+		if extended {
+			return "AltRight"
+		}
+		return "AltLeft"
+	case 0x0d:
+		if extended {
+			return "NumpadEnter"
+		}
+		return "Enter"
+	}
+	if vk < 1 || vk > 254 {
+		return ""
+	}
+	return vkCodes[uint16(vk)]
 }

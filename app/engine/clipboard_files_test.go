@@ -110,5 +110,33 @@ func TestClipboardFilesBidirectional(t *testing.T) {
 		if _, err := e.ReadClipboardFile(destination.sid, manifest.ID, 0, 0, make([]byte, 1), func() bool { return true }); err == nil {
 			t.Fatal("revoked clipboard file read succeeded")
 		}
+		allowed.Store(true)
+		folder := filepath.Join(t.TempDir(), "資料夾")
+		check(os.MkdirAll(filepath.Join(folder, "空資料夾"), 0700))
+		check(os.MkdirAll(filepath.Join(folder, "子資料夾"), 0700))
+		check(os.WriteFile(filepath.Join(folder, "子資料夾", "內容.txt"), payload, 0600))
+		manifest, err = e.OfferClipboardFiles(source.sid, []string{folder}, int64(len(payload)), allowed.Load)
+		check(err)
+		if len(manifest.Items) != 4 {
+			t.Fatalf("folder manifest missing entries: %+v", manifest.Items)
+		}
+		for index, item := range manifest.Items {
+			if item.Directory {
+				continue
+			}
+			got := make([]byte, len(payload))
+			offset := 0
+			for offset < len(got) {
+				n, err := e.ReadClipboardFile(destination.sid, manifest.ID, index, int64(offset), got[offset:], func() bool { return true })
+				check(err)
+				if n == 0 {
+					t.Fatal("folder transfer stopped early")
+				}
+				offset += n
+			}
+			if !bytes.Equal(got, payload) {
+				t.Fatal("nested clipboard file changed during transport")
+			}
+		}
 	}
 }

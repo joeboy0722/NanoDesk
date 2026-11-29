@@ -11,6 +11,8 @@
 
 原有 `NanoDesk.exe` 不由新建置覆寫。操作與部署分別見 [Web 說明](web/README.md)、[APP 說明](app/README.md)、[伺服器說明](server/README.md)。
 
+最新預發行為 [v0.13.0](https://github.com/joeboy0722/NanoDesk/releases/tag/v0.13.0)，包含雙向剪貼簿、資料夾、擴充鍵、系統匣、登入自啟動及鎖定畫面服務更新。完整內容與驗證限制見 [發行說明](RELEASE-NOTES-v0.13.0.md)。請更新兩端 APP 及被控端服務；本輪不需更新伺服器。
+
 ## 使用手冊與快速開始
 
 - [App 使用手冊](app/README.md) 包含首次連線、角色、多人／多主機、雙向剪貼簿、檔案傳輸與疑難排解。

@@ -180,7 +180,9 @@ func inputLoop(ctx context.Context, calls <-chan agentCall) {
 				case "wheel":
 					err = controller.MouseWheel(r.DeltaX, r.DeltaY)
 				case "key":
-					err = controller.SendKey(r.Key, r.Down)
+					err = controller.SendKeyExtended(r.Key, r.Down, r.Extended)
+				case "app_command":
+					err = controller.SendAppCommand(r.Command)
 				case "text":
 					err = controller.TypeText(r.Text)
 				case "release":
@@ -189,6 +191,9 @@ func inputLoop(ctx context.Context, calls <-chan agentCall) {
 					controller.UpdateVirtualDesktopMetrics()
 				case "sas":
 					err = requestSecureAttention()
+				case "lock":
+					controller.ReleaseAllKeys()
+					err = controller.LockDesktop()
 				}
 			}
 			reply.Physical = input.GetMasterOverride().PhysicalSequence()

@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -16,7 +17,7 @@ func TestFileOffer(t *testing.T) {
 	if err := os.WriteFile(path, []byte("hello"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewFileOffer([]string{root}, 4); err == nil {
+	if _, err := NewFileOffer([]string{root}, 4); err == nil || !strings.Contains(err.Error(), "傳輸上限") || strings.Contains(err.Error(), root) {
 		t.Fatal("offer exceeded the byte limit")
 	}
 	offer, err := NewFileOffer([]string{root}, 5)

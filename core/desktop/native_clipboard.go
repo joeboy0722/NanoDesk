@@ -23,6 +23,14 @@ type sharedNativeClipboard struct {
 	grant    func() bool
 	sequence uint32
 	revoked  *atomic.Bool
+	origin   uint32
+}
+
+func (h *StreamHub) nativeClipboardSequence() uint32 {
+	if h.clipboardSequenceNow != nil {
+		return h.clipboardSequenceNow()
+	}
+	return clipboard.GetSequenceNumber()
 }
 
 func (h *StreamHub) nativeClipboardAllowedLocked(c *Client) bool {
@@ -49,14 +57,19 @@ func (h *StreamHub) clipboardGrant(c *Client, generation uint64) func() bool {
 func (h *StreamHub) NativeClipboard(c *Client, kind string, data []byte) bool {
 	switch kind {
 	case "clipboard_batch_hello":
+		h.nativeClipboardMu.Lock()
+		defer h.nativeClipboardMu.Unlock()
+		var hello clipboard.SyncMetadata
+		_ = json.Unmarshal(data, &hello)
 		h.mu.Lock()
 		valid := h.validLocked(c) && c.role >= auth.RoleStandard
 		if valid {
 			c.clipboardBatch = true
+			c.clipboardVersioned = hello.Protocol >= 2
 		}
 		h.mu.Unlock()
 		if valid {
-			c.safeSendJSON(map[string]any{"type": "native_clipboard_batch_ready"})
+			c.safeSendJSON(map[string]any{"type": "native_clipboard_batch_ready", "clipboardProtocol": 2, "clipboardVersion": h.nativeClipboardSequence()})
 		}
 	case "clipboard_batch", "clipboard_batch_paste", "clipboard_batch_key":
 		h.mu.Lock()
@@ -111,22 +124,62 @@ func (h *StreamHub) installSharedClipboard(c *Client, generation uint64, snapsho
 	if !grant() {
 		return false
 	}
-	seq, err := transport.InstallNativeClipboard(snapshot, clipboard.GetSequenceNumber(), grant)
+	expected := h.nativeClipboardSequence()
+	h.mu.Lock()
+	versioned := c.clipboardVersioned
+	lastChange := c.clipboardChange
+	h.mu.Unlock()
+	origin := expected
+	previous := h.sharedClipboard
+	sameWriter := previous.source == c && previous.sequence == expected
+	if sameWriter {
+		origin = previous.origin
+	}
+	if versioned {
+		if snapshot.Base == nil || snapshot.Change == 0 || snapshot.Change <= lastChange {
+			return false
+		}
+		if !clipboard.AcceptSyncBase(*snapshot.Base, expected, origin, sameWriter) {
+			h.mu.Lock()
+			c.clipboardSequence = expected - 1
+			h.mu.Unlock()
+			c.safeSendJSON(map[string]any{"type": "clipboard_conflict", "clipboardVersion": expected, "clipboardChange": snapshot.Change})
+			return false
+		}
+	}
+	seq, err := transport.InstallNativeClipboard(snapshot, expected, grant)
 	if err != nil {
+		if versioned {
+			current := h.nativeClipboardSequence()
+			kind := "clipboard_retry"
+			if current != expected {
+				kind = "clipboard_conflict"
+				h.mu.Lock()
+				c.clipboardSequence = current - 1
+				h.mu.Unlock()
+			}
+			c.safeSendJSON(map[string]any{"type": kind, "clipboardVersion": current, "clipboardChange": snapshot.Change})
+		}
 		return false
 	}
 	if h.sharedClipboard.revoked != nil {
 		h.sharedClipboard.revoked.Store(true)
 	}
-	h.sharedClipboard = sharedNativeClipboard{source: c, snapshot: snapshot, grant: grant, sequence: seq, revoked: revoked}
+	h.sharedClipboard = sharedNativeClipboard{source: c, snapshot: snapshot, grant: grant, sequence: seq, revoked: revoked, origin: origin}
 	h.mu.Lock()
 	c.clipboardSequence = seq
+	if versioned {
+		c.clipboardChange = snapshot.Change
+	}
 	for client := range h.clients {
 		if client != c {
 			client.clipboardSequence = seq - 1
 		}
 	}
 	h.mu.Unlock()
+	if versioned {
+		c.safeSendJSON(map[string]any{"type": "clipboard_ack", "clipboardVersion": seq, "clipboardChange": snapshot.Change})
+	}
 	return true
 }
 
@@ -146,7 +199,7 @@ func (h *StreamHub) watchNativeClipboard() {
 func (h *StreamHub) publishSharedClipboard() {
 	h.nativeClipboardMu.Lock()
 	defer h.nativeClipboardMu.Unlock()
-	seq := clipboard.GetSequenceNumber()
+	seq := h.nativeClipboardSequence()
 	shared := h.sharedClipboard
 	if shared.sequence != seq {
 		if shared.revoked != nil {
@@ -179,7 +232,7 @@ func (h *StreamHub) publishSharedClipboard() {
 				source := shared.source.conn.(nativeClipboardTransport)
 				transport.RelayNativeClipboardFiles(manifest, grant, func(item int, offset int64, data []byte) (int, error) {
 					return source.ReadNativeClipboardFile(manifest.ID, item, offset, data, func() bool {
-						return grant() && shared.grant() && clipboard.GetSequenceNumber() == seq
+						return grant() && shared.grant() && h.nativeClipboardSequence() == seq
 					})
 				})
 			} else {
@@ -190,14 +243,23 @@ func (h *StreamHub) publishSharedClipboard() {
 			var err error
 			snapshot, observed, err = transport.CaptureNativeClipboard(maxUploadBytes.Load(), grant)
 			if err != nil || observed != seq {
+				if err != nil && grant() {
+					h.mu.Lock()
+					report := c.clipboardErrorSequence != seq || c.clipboardError != err.Error()
+					c.clipboardErrorSequence, c.clipboardError = seq, err.Error()
+					h.mu.Unlock()
+					if report {
+						c.safeSendJSON(map[string]any{"type": "operation_error", "message": "無法同步被控端剪貼簿：" + err.Error()})
+					}
+				}
 				continue
 			}
 		}
-		if !grant() || clipboard.GetSequenceNumber() != seq {
+		if !grant() || h.nativeClipboardSequence() != seq {
 			continue
 		}
 		if !snapshot.Empty() {
-			if err := c.safeSendJSON(map[string]any{"type": "clipboard_batch", "batch": snapshot.Batch, "files": snapshot.Files}); err != nil {
+			if err := c.safeSendJSON(map[string]any{"type": "clipboard_batch", "batch": snapshot.Batch, "files": snapshot.Files, "clipboardVersion": seq}); err != nil {
 				continue
 			}
 		}

@@ -2,7 +2,7 @@ package native
 
 /*
 #cgo CXXFLAGS: -std=c++17 -O2 -DUNICODE -D_UNICODE
-#cgo LDFLAGS: -static -static-libgcc -static-libstdc++ -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -luser32 -lole32 -loleaut32 -lmfplat -lmfuuid -ld3d11 -ldxgi -luuid
+#cgo LDFLAGS: -static -static-libgcc -static-libstdc++ -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -luser32 -lshell32 -lole32 -loleaut32 -lmfplat -lmfuuid -ld3d11 -ldxgi -luuid
 #include "native.h"
 #include <stdlib.h>
 */
@@ -10,6 +10,7 @@ import "C"
 
 import (
 	"kvm/core/identity"
+	"kvm/core/input"
 	"kvm/core/streamtrace"
 	"unsafe"
 )
@@ -24,7 +25,18 @@ func str(s string) (*C.char, func()) {
 	p := C.CString(s)
 	return p, func() { C.free(unsafe.Pointer(p)) }
 }
-func Init() bool { return C.ND_Init() != 0 }
+func Init() bool {
+	C.ND_InputTag(C.uintptr_t(input.InjectedInputTag))
+	for vk := 0; vk < 256; vk++ {
+		C.ND_KeySupported(C.int(vk), boolean(input.VKToCode(vk, false, 0) != ""))
+	}
+	return C.ND_Init() != 0
+}
+func testKeyboard(vk, flags, scan int, extra uintptr) int {
+	return int(C.ND_TestKeyboard(C.int(vk), C.int(flags), C.int(scan), C.uintptr_t(extra)))
+}
+func testInputForeground(window uintptr) { C.ND_TestInputForeground(C.uintptr_t(window)) }
+func testTray(op int) int                { return int(C.ND_TestTray(C.int(op))) }
 func Poll() (Event, int) {
 	var v C.NDEvent
 	done := streamtrace.Span("ui.poll", 0, 0)

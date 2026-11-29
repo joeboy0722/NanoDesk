@@ -46,7 +46,9 @@ func testClient(t *testing.T, h *StreamHub, role auth.Role) *Client {
 		t.Fatal("login failed")
 	}
 	c := &Client{id: fmt.Sprint(role), name: "test", role: role, token: token, authed: true, connected: time.Now(), clipboardEnabled: true, sendChan: make(chan []byte, 3), jsonChan: make(chan outboundMessage, 32), done: make(chan struct{}), needsKey: true}
+	h.mu.Lock()
 	h.clients[c] = true
+	h.mu.Unlock()
 	return c
 }
 

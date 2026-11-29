@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"kvm/core/capture"
+	"kvm/core/input"
 	"math"
 	"unicode/utf8"
 )
@@ -25,6 +26,8 @@ type request struct {
 	Button, DeltaX, DeltaY int
 	Key                    uint16
 	Down                   bool
+	Extended               bool   `json:"extended,omitempty"`
+	Command                int    `json:"command,omitempty"`
 	Text                   string `json:"text,omitempty"`
 }
 type response struct {
@@ -59,14 +62,14 @@ func validateRequest(r request, channel string) error {
 		return fmt.Errorf("invalid broker channel")
 	}
 	switch r.Op {
-	case "release", "metrics", "ping", "sas":
+	case "release", "metrics", "ping", "sas", "lock":
 		return nil
 	case "move":
 		if !math.IsNaN(r.X) && !math.IsNaN(r.Y) && r.X >= 0 && r.X <= 1 && r.Y >= 0 && r.Y <= 1 && r.MonW > 0 && r.MonW <= 16384 && r.MonH > 0 && r.MonH <= 16384 && r.MonX >= -65536 && r.MonX <= 65536 && r.MonY >= -65536 && r.MonY <= 65536 {
 			return nil
 		}
 	case "button":
-		if r.Button >= 0 && r.Button <= 2 {
+		if r.Button >= 0 && r.Button <= 4 {
 			return nil
 		}
 	case "wheel":
@@ -75,6 +78,10 @@ func validateRequest(r request, channel string) error {
 		}
 	case "key":
 		if r.Key > 0 && r.Key < 255 {
+			return nil
+		}
+	case "app_command":
+		if input.ValidAppCommand(r.Command) {
 			return nil
 		}
 	case "text":

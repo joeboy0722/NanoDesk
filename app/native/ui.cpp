@@ -16,9 +16,19 @@
 #include <vector>
 #include <windows.h>
 #include <windowsx.h>
+#include <shellapi.h>
 
 static void adoptSnapshots();
 static HHOOK keyboardHook = nullptr;
+static bool supportedKeys[256] = {};
+static ULONG_PTR injectedInputTag=0;
+static HWND testInputForeground=nullptr;
+extern "C" void ND_TestInputForeground(uintptr_t window) { testInputForeground=(HWND)window; }
+static HWND inputForeground() { return testInputForeground?testInputForeground:GetForegroundWindow(); }
+extern "C" void ND_InputTag(uintptr_t tag) { injectedInputTag=tag; }
+extern "C" void ND_KeySupported(int vk,int supported) {
+    if(vk>=0 && vk<256) supportedKeys[vk]=supported!=0;
+}
 static HINSTANCE instance;
 static double uiScale = 1;
 static int S(int v) { return int(v * uiScale + .5); }
@@ -545,7 +555,22 @@ static HWND hostOf(Remote *r) { return r->detached ? r->detached : mainWindow; }
 
 static bool canvasFocused(Remote *r) {
     return r->hwnd && r->authenticated && !r->ended && IsWindowVisible(r->canvas) &&
-           GetForegroundWindow() == hostOf(r) && GetFocus() == r->canvas;
+           inputForeground() == hostOf(r) && GetFocus() == r->canvas;
+}
+
+// HID/vendor drivers can deliver commands without keyboard events.
+static bool forwardAppCommand(UINT msg, LPARAM l) {
+    if(msg!=WM_APPCOMMAND) return false;
+    int action=GET_APPCOMMAND_LPARAM(l);
+    if(action<1 || action>54) return false;
+    for(auto &entry:remotes) {
+        Remote *r=entry.second.get();
+        if(r->role>=2 && canvasFocused(r)) {
+            command(r,std::string("{\"type\":\"app_command\",\"command\":")+std::to_string(action)+"}");
+            return true;
+        }
+    }
+    return false;
 }
 
 static void syncInput() {
@@ -753,12 +778,12 @@ static void buildMain(HWND h) {
                   0);
     settingsField(label(settingsPane, L"伺服器網址（HTTPS）", 204, 80, 410, 24), 1);
 	settingsField(label(settingsPane,L"鎖定畫面支援",204,326,410,24),0);
-	desktopServiceStatus=label(settingsPane,L"正在檢查服務狀態…",204,358,410,48);
+	desktopServiceStatus=label(settingsPane,L"正在檢查服務狀態…",204,358,410,54);
 	settingsField(desktopServiceStatus,0);
 	installDesktopService=control(settingsPane,L"BUTTON",L"安裝／更新服務",WS_TABSTOP,1301,204,418,190,36);
 	removeDesktopService=control(settingsPane,L"BUTTON",L"移除服務",WS_TABSTOP,1302,408,418,150,36);
 	settingsField(installDesktopService,0);settingsField(removeDesktopService,0);
-	startupCheck=control(settingsPane,L"BUTTON",L"登入 Windows 後以最高權限自動啟動（最小化）",BS_AUTOCHECKBOX | WS_TABSTOP,1303,204,474,420,32);
+	startupCheck=control(settingsPane,L"BUTTON",L"登入 Windows 後以最高權限自動啟動 APP 至系統匣",BS_AUTOCHECKBOX | WS_TABSTOP,1303,204,474,440,32);
 	settingsField(startupCheck,0);
 	settingsField(label(settingsPane,L"鎖定後連入須先設定無人值守密碼，APP 仍須保持執行。解鎖使用 Windows 原本的登入憑證。",204,520,410,70),0);
     serverEdit = control(settingsPane, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, 1201, 204, 112, 410, 30);
@@ -911,6 +936,7 @@ static void menu(Remote *r, int id, HWND button) {
         AppendMenuW(m, MF_STRING, 3, L"顯示桌面");
         AppendMenuW(m, MF_STRING | (r->role < 3 ? MF_GRAYED : 0), 4, L"工作管理員");
         AppendMenuW(m, MF_STRING | (r->role < 3 ? MF_GRAYED : 0), 5, L"Ctrl + Alt + Del");
+        AppendMenuW(m, MF_STRING | (r->role < 3 ? MF_GRAYED : 0), 6, L"鎖定遠端電腦（Win + L）");
     }
     if (id == 213) {
         AppendMenuW(m, MF_STRING | (r->clip ? MF_CHECKED : 0), 1, L"自動同步剪貼簿");
@@ -938,7 +964,7 @@ static void menu(Remote *r, int id, HWND button) {
     if (id == 211)
         command(r, choice == 1 ? "{\"type\":\"take_control\"}" : "{\"type\":\"release_control\"}");
     if (id == 212) {
-        const char *keys[] = {"", "win", "alt_tab", "win_d", "ctrl_shift_esc", "ctrl_alt_del"};
+        const char *keys[] = {"", "win", "alt_tab", "win_d", "ctrl_shift_esc", "ctrl_alt_del", "win_l"};
         command(r, std::string("{\"type\":\"special_key\",\"key\":\"") + keys[choice] + "\"}");
     }
     if (id == 213) {
@@ -959,6 +985,7 @@ static void menu(Remote *r, int id, HWND button) {
     }
 }
 static LRESULT CALLBACK canvasProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    if(forwardAppCommand(msg,l)) return TRUE;
     Remote *r = remote(h);
     if (!r)
         return DefWindowProcW(h, msg, w, l);
@@ -1001,11 +1028,13 @@ static LRESULT CALLBACK canvasProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_RBUTTONDOWN:
     case WM_RBUTTONUP:
     case WM_MBUTTONDOWN:
-    case WM_MBUTTONUP: {
+    case WM_MBUTTONUP:
+    case WM_XBUTTONDOWN:
+    case WM_XBUTTONUP: {
         if (!r->authenticated || r->ended || !IsWindowVisible(h) ||
-            GetForegroundWindow() != hostOf(r))
+            inputForeground() != hostOf(r))
             return 0;
-        if (msg != WM_LBUTTONDOWN && msg != WM_RBUTTONDOWN && msg != WM_MBUTTONDOWN &&
+        if (msg != WM_LBUTTONDOWN && msg != WM_RBUTTONDOWN && msg != WM_MBUTTONDOWN && msg != WM_XBUTTONDOWN &&
             !canvasFocused(r))
             return 0;
         RECT rc;
@@ -1015,10 +1044,15 @@ static LRESULT CALLBACK canvasProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         if (msg == WM_MOUSEMOVE)
             push(20, r->sid, "", r->laser ? 1 : 0, 0, x, y);
         else {
-            bool down = msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN;
+            bool down = msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN || msg == WM_XBUTTONDOWN;
             int button = (msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP)   ? 2
                          : (msg == WM_MBUTTONDOWN || msg == WM_MBUTTONUP) ? 1
                                                                           : 0;
+            if(msg==WM_XBUTTONDOWN || msg==WM_XBUTTONUP) {
+                WORD side=GET_XBUTTON_WPARAM(w);
+                if(side!=XBUTTON1 && side!=XBUTTON2) return FALSE;
+                button=side==XBUTTON1?3:4;
+            }
             unsigned mask = 1u << button;
             if (down) {
                 SetFocus(h);
@@ -1036,7 +1070,7 @@ static LRESULT CALLBACK canvasProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             if (!r->buttonsDown && GetCapture() == h)
                 ReleaseCapture();
         }
-        return 0;
+        return msg==WM_XBUTTONDOWN || msg==WM_XBUTTONUP ? TRUE : 0;
     }
     case WM_MOUSEWHEEL:
         if (canvasFocused(r))
@@ -1050,10 +1084,13 @@ static LRESULT CALLBACK canvasProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_KEYUP:
     case WM_SYSKEYDOWN:
     case WM_SYSKEYUP:
-        if (canvasFocused(r))
+        if ((ULONG_PTR)GetMessageExtraInfo()==injectedInputTag) return 0;
+        if (r->role>=2 && canvasFocused(r) && w<256 && supportedKeys[w]) {
             push(23, r->sid, "", int(w), msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN ? 1 : 0,
                  double((l >> 24) & 1), double((l >> 16) & 255));
-        return 0;
+            return 0;
+        }
+        return DefWindowProcW(h,msg,w,l);
     case WM_KILLFOCUS:
         if (GetCapture() == h)
             ReleaseCapture();
@@ -1363,6 +1400,7 @@ static void dockRemote(Remote *r, int index) {
 }
 
 static LRESULT CALLBACK detachedProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    if(forwardAppCommand(msg,l)) return TRUE;
     if (LRESULT themed = themeMessage(h, msg, w, l))
         return themed;
     if (msg == WM_NCCREATE)
@@ -1804,11 +1842,30 @@ extern "C" int ND_IsActive(const char *sid) {
     return r && canvasFocused(r);
 }
 
+#include "tray_ui.h"
+
 static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    if(forwardAppCommand(msg,l)) return TRUE;
+    if (taskbarCreated && msg == taskbarCreated) {
+        trayAdded = trayVersion4 = false;
+        if (!addTrayIcon() && trayHidden) openFromTray(false);
+        return 0;
+    }
  if(msg==WM_APP+90){adoptSnapshots();return 0;}
     if (LRESULT themed = themeMessage(h, msg, w, l))
         return themed;
     switch (msg) {
+    case trayCallback: trayEvent(w,l); return 0;
+    case WM_TIMER:
+        if (w == trayRetryTimer) { addTrayIcon(); return 0; }
+        break;
+    case WM_SYSCOMMAND:
+        if (w == trayExitCommand) { requestAppExit(); return 0; }
+        break;
+    case WM_QUERYENDSESSION: return TRUE;
+    case WM_ENDSESSION:
+        if (w) DestroyWindow(h);
+        return 0;
     case WM_DISPLAYCHANGE:
         push(5);
         return 0;
@@ -1838,7 +1895,9 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     case WM_COMMAND: {
         int id = LOWORD(w);
-        if (id == 101) {
+        if (id == trayOpenCommand) openFromTray();
+        else if (id == trayExitCommand) requestAppExit();
+        else if (id == 101) {
             settingsOpen = true;
             selectedPage = 1;
             selectedRemote = nullptr;
@@ -1873,26 +1932,16 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_CLOSE:
-        if (dirty) {
-            closeSettings();
-            if (dirty)
-                return 0;
-        }
-        if (std::any_of(remotes.begin(), remotes.end(), [](const auto &entry) {
-                return entry.second->hwnd && !entry.second->ended;
-            }) || inboundCount > 0 || !approvals.empty()) {
-            if (MessageBoxW(h, L"退出 NanoDesk 會中斷所有連線。確定退出？", L"退出 NanoDesk",
-                            MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES)
-                return 0;
-        }
-        DestroyWindow(h);
+        hideToTray();
         return 0;
     case WM_DESTROY:
+        removeTrayIcon();
         if (keyboardHook) {
             UnhookWindowsHookEx(keyboardHook);
             keyboardHook = nullptr;
         }
         running = false;
+        events.clear();
         push(3);
         PostQuitMessage(0);
         return 0;
@@ -1903,18 +1952,20 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 static LRESULT CALLBACK keyboardProc(int code, WPARAM w, LPARAM l) {
     if (code == HC_ACTION) {
         auto *k = (KBDLLHOOKSTRUCT *)l;
-        if (!(k->flags & LLKHF_INJECTED)) {
+        if (!injectedInputTag || k->dwExtraInfo!=injectedInputTag) {
             HWND focus = GetFocus();
             Remote *target = nullptr;
             for (auto &item : remotes) {
                 Remote *r = item.second.get();
-                if (focus == r->canvas && canvasFocused(r)) {
+                if (r->role>=2 && focus == r->canvas && canvasFocused(r)) {
                     target = r;
                     break;
                 }
             }
             if (target) {
                 DWORD vk = k->vkCode;
+                if(vk>=256 || !supportedKeys[vk])
+                    return CallNextHookEx(keyboardHook, code, w, l);
                 // Forward physical keys before the local IME can consume Shift
                 // or composition keys. Swallow them to avoid duplicate WM_KEY events.
                 if (w == WM_KEYDOWN || w == WM_KEYUP || w == WM_SYSKEYDOWN || w == WM_SYSKEYUP) {
@@ -1926,6 +1977,12 @@ static LRESULT CALLBACK keyboardProc(int code, WPARAM w, LPARAM l) {
         }
     }
     return CallNextHookEx(keyboardHook, code, w, l);
+}
+
+extern "C" int ND_TestKeyboard(int vk,int flags,int scan,uintptr_t extra) {
+    KBDLLHOOKSTRUCT key={};
+    key.vkCode=vk;key.flags=flags;key.scanCode=scan;key.dwExtraInfo=extra;
+    return (int)keyboardProc(HC_ACTION,(flags&LLKHF_UP)?WM_KEYUP:WM_KEYDOWN,(LPARAM)&key);
 }
 
 extern "C" int ND_Init() {
@@ -1982,6 +2039,7 @@ extern "C" int ND_Init() {
                                  CW_USEDEFAULT, S(900), S(630), nullptr, nullptr, instance, nullptr);
     if (!mainWindow)
         return 0;
+    initTray();
     SetWindowSubclass(tabs, tabProc, 1, 0);
     keyboardHook = SetWindowsHookExW(WH_KEYBOARD_LL, keyboardProc, instance, 0);
     ShowWindow(mainWindow, SW_SHOW);
@@ -2044,7 +2102,9 @@ extern "C" int ND_Poll(NDEvent *out) {
     return running ? 0 : -1;
 }
 extern "C" void ND_MainText(int which, const char *s) {
-    if(which==5){ShowWindow(mainWindow,SW_MINIMIZE);return;}
+    if(which==5){hideToTray();return;}
+    if(which==6){if(quitAfterSave){quitAfterSave=false;DestroyWindow(mainWindow);}return;}
+    if(which==7){quitAfterSave=false;return;}
     if (which == 4) {
         dirty = false;
         closeSettings();
@@ -2061,13 +2121,17 @@ extern "C" void ND_MainText(int which, const char *s) {
         SendMessageW(idText, WM_SETFONT, (WPARAM)(display.empty() ? titleFont : idFont), TRUE);
         SetWindowTextW(idText, display.empty() ? L"尚未取得 ID" : display.c_str());
         EnableWindow(copyID, !localID.empty());
+        updateTrayTip();
     } else {
         SetWindowTextW(which == 1 ? statusText : inboundText, wide(s).c_str());
     }
 }
 extern "C" void ND_DesktopService(int installed,int active,int startup,int busy,const char *message) {
     std::wstring status=wide(message);
-    if(status.empty()) status=busy?L"正在更新設定…":active?L"服務已啟動 · 支援鎖定畫面":installed?L"服務已安裝，尚未啟動":L"尚未安裝 · 鎖定時無法操作";
+    if(status.empty()) {
+        status=busy?L"正在更新設定…":active?L"鎖定畫面服務：已啟動":installed?L"鎖定畫面服務：已安裝，尚未就緒":L"鎖定畫面服務：尚未安裝";
+        if(!busy) status+=startup?L"\nAPP 登入自啟動：已啟用":L"\nAPP 登入自啟動：未啟用";
+    }
     SetWindowTextW(desktopServiceStatus,status.c_str());
     EnableWindow(installDesktopService,!busy);EnableWindow(removeDesktopService,installed && !busy);
     EnableWindow(startupCheck,(installed || startup) && !busy);

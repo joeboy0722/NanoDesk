@@ -199,12 +199,14 @@ func Install() (installErr error) {
 		return err
 	}
 	if err = secureDirectory(filepath.Dir(target)); err != nil {
-		return err
+		return fmt.Errorf("保護桌面服務安裝目錄失敗：%w", err)
 	}
 	if err = copyInstalled(exe, target); err != nil {
-		return err
+		return fmt.Errorf("更新桌面服務程式失敗：%w", err)
 	}
-	config := mgr.Config{StartType: mgr.StartAutomatic, ErrorControl: mgr.ErrorNormal, DisplayName: "NanoDesk Desktop Support", Description: "NanoDesk 鎖定畫面與安全桌面的本機擷取及輸入輔助服務。", ServiceStartName: "LocalSystem"}
+	// CreateService supplies a default type, but UpdateConfig passes zero
+	// directly to ChangeServiceConfig, where zero is invalid.
+	config := mgr.Config{ServiceType: windows.SERVICE_WIN32_OWN_PROCESS, StartType: mgr.StartAutomatic, ErrorControl: mgr.ErrorNormal, DisplayName: "NanoDesk Desktop Support", Description: "NanoDesk 鎖定畫面與安全桌面的本機擷取及輸入輔助服務。", ServiceStartName: "LocalSystem"}
 	if service == nil {
 		service, err = manager.CreateService(ServiceName, target, config, "--desktop-service")
 		if err != nil {
@@ -214,11 +216,11 @@ func Install() (installErr error) {
 	} else {
 		config.BinaryPathName = windows.EscapeArg(target) + " --desktop-service"
 		if err = service.UpdateConfig(config); err != nil {
-			return err
+			return fmt.Errorf("更新桌面服務設定失敗：%w", err)
 		}
 	}
 	if err = service.SetRecoveryActions([]mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: 3 * time.Second}}, 86400); err != nil {
-		return err
+		return fmt.Errorf("設定服務故障復原失敗：%w", err)
 	}
 	sd, err := windows.SecurityDescriptorFromString("O:BAD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;CCLCSWLO;;;AU)")
 	if err != nil {
@@ -233,10 +235,10 @@ func Install() (installErr error) {
 		return err
 	}
 	if err = windows.SetSecurityInfo(service.Handle, windows.SE_SERVICE, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, owner, nil, dacl, nil); err != nil {
-		return err
+		return fmt.Errorf("設定桌面服務存取權限失敗：%w", err)
 	}
 	if err = service.Start(); err != nil {
-		return err
+		return fmt.Errorf("啟動桌面服務失敗：%w", err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {

@@ -191,10 +191,26 @@ func (p *inputProxy) MouseWheel(x, y int) error {
 	}
 	return p.d.localInput.MouseWheel(x, y)
 }
+func (p *inputProxy) SendAppCommand(command int) error {
+	if p.useRemote() {
+		return p.call(request{Op: "app_command", Command: command})
+	}
+	return p.d.localInput.SendAppCommand(command)
+}
 func (p *inputProxy) SendKey(key uint16, down bool) error {
+	return p.sendKey(key, down, false)
+}
+func (p *inputProxy) SendKeyCode(code string, down bool) error {
+	key, ok := input.CodeToVK(code)
+	if !ok {
+		return fmt.Errorf("unsupported key code %q", code)
+	}
+	return p.sendKey(key, down, code == "NumpadEnter")
+}
+func (p *inputProxy) sendKey(key uint16, down, extended bool) error {
 	var err error
 	if p.useRemote() {
-		reply, _, callErr := p.d.control.call(request{Op: "key", Key: key, Down: down})
+		reply, _, callErr := p.d.control.call(request{Op: "key", Key: key, Down: down, Extended: extended})
 		err = callErr
 		if err == nil {
 			p.d.observe(reply)
@@ -203,7 +219,7 @@ func (p *inputProxy) SendKey(key uint16, down bool) error {
 			}
 		}
 	} else {
-		err = p.d.localInput.SendKey(key, down)
+		err = p.d.localInput.SendKeyExtended(key, down, extended)
 	}
 	if err == nil {
 		p.d.policy.TrackKey(key, down)
@@ -252,6 +268,12 @@ func (p *inputProxy) SendSecureAttention() error {
 		return fmt.Errorf("請先安裝並啟用鎖定畫面支援服務")
 	}
 	return p.call(request{Op: "sas"})
+}
+func (p *inputProxy) LockDesktop() error {
+	if p.useRemote() {
+		return p.call(request{Op: "lock"})
+	}
+	return p.d.localInput.LockDesktop()
 }
 
 // NewHost keeps all remote authorization in StreamHub. Only the APP process
