@@ -20,6 +20,10 @@ unsigned long long ND_TestShownFrame(const char*);
 unsigned long long ND_TestPendingVideo(const char*);
 unsigned long long ND_TestVideoPool(const char*);
 int ND_Init(void);
+int ND_Wallpaper(unsigned char*, int, int);
+void ND_HistoryBegin(void);
+void ND_HistoryAdd(const char*,const char*,const char*,const char*,const unsigned char*,int,int);
+void ND_HistoryEnd(void);
 int ND_Poll(NDEvent *);
 void ND_MainText(int which, const char *text);
 void ND_Settings(const char *server, const char *ca, int unattended, const char *v, const char *s,

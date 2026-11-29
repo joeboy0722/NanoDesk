@@ -2,7 +2,7 @@ package native
 
 /*
 #cgo CXXFLAGS: -std=c++17 -O2 -DUNICODE -D_UNICODE
-#cgo LDFLAGS: -static -static-libgcc -static-libstdc++ -lcomctl32 -lcomdlg32 -lgdi32 -luser32 -lole32 -loleaut32 -lmfplat -lmfuuid -ld3d11 -ldxgi -luuid
+#cgo LDFLAGS: -static -static-libgcc -static-libstdc++ -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -luser32 -lole32 -loleaut32 -lmfplat -lmfuuid -ld3d11 -ldxgi -luuid
 #include "native.h"
 #include <stdlib.h>
 */

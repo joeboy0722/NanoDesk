@@ -43,8 +43,8 @@ var codeMap = map[string]uint16{
 	"ShiftRight":   0xA1, // VK_RSHIFT
 	"ControlLeft":  0xA2, // VK_LCONTROL
 	"ControlRight": 0xA3, // VK_RCONTROL
-	"AltLeft":      0x12, // VK_MENU (Alt)
-	"AltRight":     0x12, // VK_MENU (Alt)
+	"AltLeft":      0xA4, // VK_LMENU
+	"AltRight":     0xA5, // VK_RMENU
 	"MetaLeft":     0x5B, // VK_LWIN
 	"MetaRight":    0x5C, // VK_RWIN
 	"ContextMenu":  0x5D, // VK_APPS

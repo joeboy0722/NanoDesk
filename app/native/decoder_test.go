@@ -1,10 +1,64 @@
 package native
 
 import (
+	"fmt"
 	"kvm/core/encoder"
 	"runtime"
 	"testing"
 )
+
+func TestNativeMotionBudgetsRoundTrip(t *testing.T) {
+	for _, tt := range []struct{ width, height, kbps int }{
+		{1920, 1080, 8000}, {2560, 1440, 12000},
+	} {
+		t.Run(fmt.Sprintf("%dx%d_%dkbps", tt.width, tt.height, tt.kbps), func(t *testing.T) {
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			d := testDecoderCreate()
+			if d == nil {
+				t.Fatal("Media Foundation decoder unavailable")
+			}
+			defer testDecoderClose(d)
+			enc, err := encoder.NewH264Encoder(tt.width, tt.height, 30, tt.kbps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer enc.Close()
+			pixels := make([]byte, tt.width*tt.height*4)
+			decoded := 0
+			for frame := 0; frame < 15; frame++ {
+				// Scroll a detailed desktop-like pattern to exercise inter frames.
+				for y := 0; y < tt.height; y++ {
+					for x := 0; x < tt.width; x++ {
+						i := (y*tt.width + x) * 4
+						value := byte(40 + ((x+frame*9)/7+y/11)%2*180)
+						pixels[i], pixels[i+1], pixels[i+2], pixels[i+3] = value, value, value, 255
+					}
+				}
+				data, _, err := enc.Encode(pixels)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(data) == 0 {
+					continue
+				}
+				result, w, h := testDecoderFeed(d, data)
+				if result < 0 {
+					t.Fatalf("decode failed at frame %d", frame)
+				}
+				if result > 0 {
+					decoded++
+					if w != tt.width || h < tt.height || h > (tt.height+15)&^15 {
+						t.Fatalf("unexpected dimensions %dx%d", w, h)
+					}
+				}
+			}
+			if decoded < 10 {
+				t.Fatalf("only decoded %d motion frames", decoded)
+			}
+		})
+	}
+}
 
 func TestNativeH264RoundTrip(t *testing.T) {
 	runtime.LockOSThread()

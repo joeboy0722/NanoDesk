@@ -89,6 +89,33 @@ func TestWorkspaceWindows(t *testing.T) {
 	}()
 	bar := classWindow(main, "SysTabControl32")
 	checkCount(bar, 1)
+	History([]identity.SavedComputer{{ID: "1234567890", Name: "測試電腦", Wallpaper: sampleHistoryWallpaper()}})
+	historyPane := classWindow(main, "NDHistory")
+	if historyPane == 0 || call("IsWindowVisible", historyPane) == 0 {
+		t.Fatal("missing history cards")
+	}
+	message(historyPane, 0x201, 1, mousePoint(20, 20))
+	message(historyPane, 0x202, 0, mousePoint(20, 20))
+	connected := false
+	for i := 0; i < 32; i++ {
+		event, result := Poll()
+		if result <= 0 {
+			break
+		}
+		if event.Kind == 44 && event.Text == "1234567890" {
+			connected = true
+			break
+		}
+	}
+	if !connected {
+		t.Fatal("history click did not emit saved quick-connect")
+	}
+	message(main, 0x111, 101, 0)
+	if call("IsWindowVisible", historyPane) != 0 {
+		t.Fatal("history leaked onto settings page")
+	}
+	message(main, 0x111, 102, 0)
+	History(nil)
 	Open("local", "1234567890")
 	if !BindSession("local", "first") {
 		t.Fatal("could not bind pending tab")

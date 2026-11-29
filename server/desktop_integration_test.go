@@ -78,6 +78,8 @@ func testAuthorizedNativeDesktopAndFilePipeline(t *testing.T, shared bool) {
 	}
 	destination := t.TempDir()
 	fakeInput := &syntheticInput{}
+	var wallpaperCalls atomic.Int32
+	wallpaperData := bytes.Repeat([]byte("synthetic wallpaper thumbnail"), 1000)
 	factory := func(mgr *auth.AuthManager, ui desktop.HostUI) (*desktop.StreamHub, error) {
 		enc, e := encoder.NewH264Encoder(64, 64, 30, 1000)
 		if e != nil {
@@ -97,7 +99,10 @@ func testAuthorizedNativeDesktopAndFilePipeline(t *testing.T, shared bool) {
 		s.Settings.ViewPassword = "view-test"
 		s.Settings.StandardPassword = "standard-test"
 		s.Settings.AdminPassword = "admin-test"
-		client, e := engine.NewWithServices(s, engine.Services{HostFactory: factory, ReceiveDirectory: func() (string, error) { return destination, nil }})
+		client, e := engine.NewWithServices(s, engine.Services{HostFactory: factory, ReceiveDirectory: func() (string, error) { return destination, nil }, Wallpaper: func() ([]byte, error) {
+			wallpaperCalls.Add(1)
+			return wallpaperData, nil
+		}})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -115,17 +120,27 @@ func testAuthorizedNativeDesktopAndFilePipeline(t *testing.T, shared bool) {
 	waitEvent(t, a, "ready")
 	// Unauthorized input must not initialize or operate a desktop.
 	a.Command(sid, []byte(`{"type":"key","code":"KeyA","isDown":true}`))
+	a.Command(sid, []byte(`{"type":"history_wallpaper_request"}`))
 	if fakeInput.keys.Load() != 0 {
 		t.Fatal("unauthorized input reached device")
 	}
 	a.Command(sid, []byte(`{"type":"auth_login","password":"wrong"}`))
 	controlOfType(t, a, "auth_fail")
+	if wallpaperCalls.Load() != 0 {
+		t.Fatal("unauthorized wallpaper access")
+	}
 	a.Command(sid, []byte(`{"type":"auth_request"}`))
 	approval := waitEvent(t, b, "approval")
 	request := strings.SplitN(approval.Text, "|", 3)[0]
 	b.Approve(sid, request, int(auth.RoleView))
 	controlOfType(t, a, "auth_success")
 	controlOfType(t, a, "init")
+	a.Command(sid, []byte(`{"type":"history_wallpaper_request"}`))
+	var wallpaper struct{ Data []byte }
+	if err := json.Unmarshal(controlOfType(t, a, "history_wallpaper").Data, &wallpaper); err != nil || !bytes.Equal(wallpaper.Data, wallpaperData) {
+		t.Fatal("fragmented wallpaper response mismatch", err)
+	}
+	a.Command(sid, []byte(`{"type":"history_wallpaper_request"}`))
 	if got := b.InboundSessions(); len(got) != 1 || got[0].Session != sid ||
 		got[0].Device != aid.Text || got[0].Role != auth.RoleView.String() || got[0].Controller {
 		t.Fatalf("unexpected inbound sessions: %+v", got)
@@ -135,6 +150,9 @@ func testAuthorizedNativeDesktopAndFilePipeline(t *testing.T, shared bool) {
 	}
 	if got := waitEvent(t, b, "chat"); got.Session != sid || got.Text != "hello host" {
 		t.Fatalf("unexpected chat on host: %+v", got)
+	}
+	if wallpaperCalls.Load() != 1 {
+		t.Fatal("wallpaper provider was not limited to once per connection")
 	}
 	if err := b.SendChat(sid, "hello client"); err != nil {
 		t.Fatal(err)

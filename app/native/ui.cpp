@@ -26,6 +26,7 @@ static HFONT font, titleFont, smallFont, idFont;
 static HBRUSH paperBrush, shellBrush;
 static bool highContrast;
 static HWND connectTitle, connectButton, copyID, idCaption, homeHint;
+static HWND historyPane, historyTitle;
 static std::wstring localID;
 static constexpr COLORREF paper = RGB(255, 255, 255), shell = RGB(245, 244, 241),
                           ink = RGB(32, 38, 46), blue = RGB(36, 88, 211),
@@ -537,6 +538,8 @@ static LRESULT themeMessage(HWND h, UINT msg, WPARAM w, LPARAM l) {
     return 0;
 }
 
+#include "history_ui.h"
+
 static HWND hostOf(Remote *r) { return r->detached ? r->detached : mainWindow; }
 
 static bool canvasFocused(Remote *r) {
@@ -725,9 +728,12 @@ static void buildMain(HWND h) {
     EnableWindow(copyID, FALSE);
     statusText = label(h, L"離線", 48, 329, 595, 42);
     SendMessageW(statusText, WM_SETFONT, (WPARAM)smallFont, TRUE);
-    inboundText = label(h, L"目前沒有連線", 24, 408, 520, 26);
+    inboundText = label(h, L"目前沒有連線", 24, 386, 520, 22);
     SendMessageW(inboundText, WM_SETFONT, (WPARAM)smallFont, TRUE);
-    homeControls = {connectTitle, homeHint, targetEdit, connectButton, idCaption, idText, copyID, statusText, inboundText};
+    historyTitle = label(h, L"最近連線　·　點擊連線，右鍵編輯", 24, 412, 570, 24);
+    historyPane = CreateWindowExW(0, L"NDHistory", L"最近連線", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL,
+                                  S(24), S(442), S(632), S(132), h, nullptr, instance, nullptr);
+    homeControls = {connectTitle, homeHint, targetEdit, connectButton, idCaption, idText, copyID, statusText, inboundText, historyTitle, historyPane};
     category = control(h, L"LISTBOX", L"", LBS_NOTIFY | WS_TABSTOP, 108, 28, 72, 154, 320);
     for (auto s : {L"一般", L"連線與伺服器", L"安全與授權", L"剪貼簿與檔案", L"關於"})
         SendMessageW(category, LB_ADDSTRING, 0, (LPARAM)s);
@@ -1274,6 +1280,7 @@ static void layoutHost(HWND host, Remote *r) {
         MoveWindow(connectButton, S(24) + content - S(112), S(154), S(112), S(40), TRUE);
         MoveWindow(copyID, S(24) + content - S(124), S(278), S(100), S(36), TRUE);
         MoveWindow(statusText, S(48), S(329), std::max(1, content - S(48)), S(42), TRUE);
+        MoveWindow(historyPane, S(24), S(442), std::max(1, w-S(48)), std::max(1, int(rc.bottom)-S(458)), TRUE);
         MoveWindow(closeTab, w - S(136), rc.bottom - S(52), S(112), S(36), TRUE);
         MoveWindow(saveSettings, w - S(288), rc.bottom - S(52), S(140), S(36), TRUE);
         MoveWindow(category, S(24), S(72), S(156), std::max(1, int(rc.bottom) - S(148)), TRUE);
@@ -1795,7 +1802,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         push(5);
         return 0;
     case WM_GETMINMAXINFO:
-        ((MINMAXINFO *)l)->ptMinTrackSize = {S(680), S(520)};
+        ((MINMAXINFO *)l)->ptMinTrackSize = {S(680), S(630)};
         return 0;
     case WM_SIZE:
         if (tabs)
@@ -1893,13 +1900,10 @@ static LRESULT CALLBACK keyboardProc(int code, WPARAM w, LPARAM l) {
                 }
             }
             if (target) {
-                bool alt = (k->flags & LLKHF_ALTDOWN) != 0,
-                     ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
                 DWORD vk = k->vkCode;
-                bool reserved = vk == VK_LWIN || vk == VK_RWIN ||
-                                (alt && (vk == VK_TAB || vk == VK_ESCAPE || vk == VK_F4)) ||
-                                (ctrl && vk == VK_ESCAPE);
-                if (reserved) {
+                // Forward physical keys before the local IME can consume Shift
+                // or composition keys. Swallow them to avoid duplicate WM_KEY events.
+                if (w == WM_KEYDOWN || w == WM_KEYUP || w == WM_SYSKEYDOWN || w == WM_SYSKEYUP) {
                     push(23, target->sid, "", int(vk), (w == WM_KEYDOWN || w == WM_SYSKEYDOWN) ? 1 : 0,
                          (k->flags & LLKHF_EXTENDED) ? 1 : 0, int(k->scanCode));
                     return 1;
@@ -1946,7 +1950,8 @@ extern "C" int ND_Init() {
                               {L"NDMonitors", monitorProc}, {L"NDApproval", approvalProc},
                               {L"NDPanel", panelProc}, {L"NDDetached", detachedProc},
                               {L"NDInbound", inboundProc}, {L"NDChat", chatProc},
-                              {L"NDSettings", settingsProc}};
+                              {L"NDSettings", settingsProc}, {L"NDHistory", historyProc},
+                              {L"NDHistoryEdit", historyEditProc}};
     for (auto c : classes) {
         WNDCLASSEXW wc = {};
         wc.cbSize = sizeof(wc);
@@ -1994,6 +1999,15 @@ extern "C" int ND_Poll(NDEvent *out) {
         }
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN && msg.hwnd == targetEdit) {
             SendMessageW(mainWindow, WM_COMMAND, 106, 0);
+            continue;
+        }
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN && msg.hwnd == historyPane) {
+            historyConnect(historySelected);
+            continue;
+        }
+        if (historyEditor && root == historyEditor && msg.message == WM_KEYDOWN &&
+            (msg.wParam == VK_RETURN || msg.wParam == VK_ESCAPE)) {
+            SendMessageW(historyEditor, WM_COMMAND, msg.wParam == VK_RETURN ? IDOK : IDCANCEL, 0);
             continue;
         }
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN && GetDlgCtrlID(msg.hwnd) == 502) {

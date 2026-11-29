@@ -1,2 +1,3 @@
 #include "../app.rc"
+1 24 "app/app.manifest"
 30001 RCDATA { "NanoDesk.App.Template/1" }

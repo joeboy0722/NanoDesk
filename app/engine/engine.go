@@ -60,6 +60,7 @@ type Engine struct {
 	clipboardPublisher  ClipboardPublisher
 }
 type Services struct {
+	Wallpaper        func() ([]byte, error)
 	VideoSink        VideoSink
 	HostFactory      func(*auth.AuthManager, desktop.HostUI) (*desktop.StreamHub, error)
 	ReceiveDirectory func() (string, error)
@@ -73,6 +74,8 @@ type Peer struct {
 	diagnosticSamples   atomic.Uint64
 	diagnosticKeys      atomic.Uint64
 	relayBudgetMbps     atomic.Int64
+	directVideoPath     atomic.Bool
+	wallpaperSent       atomic.Bool
 	videoRate           videoRateController
 	relaySocket         *relay.SwitchConn
 	relayGeneration     uint64
@@ -571,6 +574,7 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 		p.relayGeneration = m.RelayPath.Credentials.Generation
 		p.relayBudgetMbps.Store(m.RelayPath.BandwidthMbps)
 	}
+	pc.SCTP().Transport().ICETransport().OnSelectedCandidatePairChange(p.selectVideoPath)
 	e.mu.Lock()
 	e.peers[m.Session] = p
 	e.mu.Unlock()
@@ -1013,6 +1017,7 @@ func (p *Peer) handle(b []byte) {
 		}
 		// Apply both per-device/IP and host-wide failure budgets.
 		if e.mgr.LoginRetryAfter("native-global") > 0 || e.mgr.LoginRetryAfter("ip:"+p.ip) > 0 {
+			p.send([]byte(`{"type":"auth_fail","message":"登入嘗試過多，請稍後再試"}`))
 			return
 		}
 		role, token, ok := e.mgr.AuthenticateByPassword(msg.Password, p.id+" / "+p.ip)
@@ -1033,6 +1038,23 @@ func (p *Peer) handle(b []byte) {
 		return
 	}
 	host := e.host.Load()
+	if msg.Type == "history_wallpaper_request" {
+		if host.Authorized(c) && e.services.Wallpaper != nil && p.wallpaperSent.CompareAndSwap(false, true) {
+			go func() {
+				data, err := e.services.Wallpaper()
+				if err == nil && len(data) <= identity.MaxWallpaperBytes && host.Authorized(c) {
+					b, err := json.Marshal(struct {
+						Type string `json:"type"`
+						Data []byte `json:"data"`
+					}{"history_wallpaper", data})
+					if err == nil {
+						_ = p.send(b)
+					}
+				}
+			}()
+		}
+		return
+	}
 	if !host.NativeClipboard(c, msg.Type, b) {
 		host.Command(c, b)
 	}
@@ -1044,11 +1066,29 @@ func (p *Peer) VideoBitrateKbps() int {
 }
 
 func (p *Peer) configuredVideoBitrateKbps() int {
-	mbps := p.relayBudgetMbps.Load()
-	if mbps > 0 && mbps < 5 {
-		return int(mbps) * 700
+	// A reserved fallback relay is not necessarily the selected ICE path.
+	if p.directVideoPath.Load() {
+		return 12000
 	}
-	return 3500
+	mbps := p.relayBudgetMbps.Load()
+	if mbps > 0 {
+		// Reserve 30% for protocol overhead, control and file traffic even on
+		// higher-capacity relays; do not impose the old 3.5 Mbps global cap.
+		return int(min(int64(12000), min(mbps, 18)*700))
+	}
+	return 12000
+}
+
+func (p *Peer) selectVideoPath(pair *webrtc.ICECandidatePair) {
+	direct := pair != nil && pair.Local != nil && pair.Remote != nil
+	if direct {
+		for _, c := range []*webrtc.ICECandidate{pair.Local, pair.Remote} {
+			if c.Typ == webrtc.ICECandidateTypeRelay || c.Address == "198.18.0.1" || c.Address == "198.18.0.2" {
+				direct = false
+			}
+		}
+	}
+	p.directVideoPath.Store(direct)
 }
 
 func (p *Peer) WriteMessage(kind int, b []byte) error {

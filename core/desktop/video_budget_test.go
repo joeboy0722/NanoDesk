@@ -104,6 +104,26 @@ type videoBudgetTransport struct {
 
 func (v videoBudgetTransport) VideoBitrateKbps() int { return v.kbps }
 
+func TestMotionBudgetScalesWithResolutionAndPath(t *testing.T) {
+	h := testHub(t)
+	viewer := testClient(t, h, auth.RoleAdmin)
+	for _, tt := range []struct{ width, height, path, want int }{
+		{800, 600, 12000, 3500},
+		{1920, 1080, 12000, 8000},
+		{1080, 1920, 12000, 8000},
+		{2560, 1440, 12000, 12000},
+		{3840, 2160, 12000, 12000},
+		{1920, 1080, 3500, 3500},
+		{3840, 2160, 700, 700},
+	} {
+		h.monitors[0].Width, h.monitors[0].Height = tt.width, tt.height
+		viewer.conn = videoBudgetTransport{kbps: tt.path}
+		if got := h.targetVideoBitrateLocked(); got != tt.want {
+			t.Errorf("%dx%d path=%d: got %d, want %d", tt.width, tt.height, tt.path, got, tt.want)
+		}
+	}
+}
+
 func TestVideoBudgetUsesSlowestAuthorizedViewer(t *testing.T) {
 	h := testHub(t)
 	fast := testClient(t, h, auth.RoleAdmin)

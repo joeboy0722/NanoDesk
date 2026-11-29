@@ -32,6 +32,7 @@ type State struct {
 	Private    ed25519.PrivateKey `json:"private"`
 	LastID     string             `json:"last_id"`
 	Settings   Settings           `json:"settings"`
+	History    []SavedComputer    `json:"history,omitempty"`
 	Path       string             `json:"-"`
 	profile    *appprofile.Profile
 	baseServer string

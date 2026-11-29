@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"kvm/core/streamtrace"
@@ -23,21 +24,26 @@ import (
 )
 
 type viewState struct {
-	myID           string
-	controller     bool
-	active         bool
-	clip           bool
-	clipBatch      bool
-	clipAllowed    atomic.Bool
-	clipGeneration atomic.Uint64
-	clipPublished  uint32
-	clipControls   uint8
-	clipV          bool
-	monitors       []capture.Monitor
-	current        int
-	numbers        map[string]int
-	next           int
-	role           int
+	deviceID        string
+	server          string
+	autoPassword    string
+	attemptPassword *string
+	authPending     bool
+	myID            string
+	controller      bool
+	active          bool
+	clip            bool
+	clipBatch       bool
+	clipAllowed     atomic.Bool
+	clipGeneration  atomic.Uint64
+	clipPublished   uint32
+	clipControls    uint8
+	clipV           bool
+	monitors        []capture.Monitor
+	current         int
+	numbers         map[string]int
+	next            int
+	role            int
 }
 
 func (v *viewState) setClipboardAllowed(allowed bool) {
@@ -85,7 +91,7 @@ func main() {
 		native.Error(err.Error())
 		return
 	}
-	e, err := engine.NewWithServices(state, engine.Services{VideoSink: native.NewVideoSink()})
+	e, err := engine.NewWithServices(state, engine.Services{VideoSink: native.NewVideoSink(), Wallpaper: native.Wallpaper})
 	if err != nil {
 		native.Error(err.Error())
 		return
@@ -96,6 +102,7 @@ func main() {
 		return
 	}
 	native.Settings(state.Settings)
+	native.History(e.History())
 	if state.LastID != "" {
 		native.MainText(0, state.LastID)
 	}
@@ -105,6 +112,7 @@ func main() {
 	e.Start()
 	views := map[string]*viewState{}
 	var pendingID, pendingTab string
+	var pendingPassword, pendingServer string
 	var pendingClosed bool
 	var pendingNumber int
 	failPending := func(message string) {
@@ -113,7 +121,32 @@ func main() {
 			native.Close(pendingTab)
 		}
 		pendingID, pendingTab, pendingClosed = "", "", false
+		pendingPassword, pendingServer = "", ""
 	}
+	connect := func(id string, saved bool) {
+		if pendingTab != "" {
+			native.Error("正在等待伺服器確認上一個連線")
+			return
+		}
+		target := strings.NewReplacer(" ", "", "-", "").Replace(id)
+		if err := e.Connect(target); err != nil {
+			native.Error(err.Error())
+			return
+		}
+		pendingNumber++
+		pendingID, pendingTab = target, fmt.Sprintf("pending-%d", pendingNumber)
+		pendingServer, pendingPassword = e.Settings().Server, ""
+		if saved {
+			for _, c := range e.History() {
+				if c.ID == target {
+					pendingPassword = c.Password
+					break
+				}
+			}
+		}
+		native.Open(pendingTab, pendingID)
+	}
+	refreshHistory := func() { native.History(e.History()) }
 	var inboundSessions []engine.InboundSession
 	var nextInbound time.Time
 	updateInbound := func() {
@@ -133,11 +166,28 @@ func main() {
 	summary := func() { native.MainText(2, fmt.Sprintf("連入：%d 台　連出：%d 台", inbound, len(views))) }
 	lastClipboard := clipboard.GetSequenceNumber()
 	clipTimer := time.Now()
-	send := func(sid string, m any) {
+	send := func(sid string, m any) error {
 		b, er := json.Marshal(m)
-		if er == nil {
-			e.Command(sid, b)
+		if er != nil {
+			return er
 		}
+		return e.Command(sid, b)
+	}
+	login := func(sid, password string) {
+		v := views[sid]
+		if v == nil {
+			return
+		}
+		if v.authPending {
+			native.Text(sid, "正在等待授權結果，請稍候")
+			return
+		}
+		if err := send(sid, map[string]any{"type": "auth_login", "password": password}); err != nil {
+			native.Text(sid, err.Error())
+			return
+		}
+		v.authPending = true
+		v.attemptPassword = &password
 	}
 	sendClipboard := func(sid, kind string, snapshot clipboard.Snapshot) error {
 		data, err := json.Marshal(struct {
@@ -193,18 +243,32 @@ func main() {
 		if result > 0 {
 			switch ev.Kind {
 			case 1:
-				if pendingTab != "" {
-					native.Error("正在等待伺服器確認上一個連線")
-					break
+				connect(ev.Text, false)
+			case 44:
+				connect(ev.Text, true)
+			case 43:
+				var edited struct{ Server, ID, Name, Password string }
+				if json.Unmarshal([]byte(ev.Text), &edited) == nil {
+					if edited.Server != e.Settings().Server {
+						native.Error("伺服器已變更，請重新編輯連線紀錄")
+						break
+					}
+					for _, c := range e.History() {
+						if c.ID == edited.ID {
+							c.Name, c.Password = strings.TrimSpace(edited.Name), edited.Password
+							if err := e.UpdateComputer(c); err != nil {
+								native.Error("無法儲存連線紀錄：" + err.Error())
+							}
+							break
+						}
+					}
 				}
-				target := strings.NewReplacer(" ", "", "-", "").Replace(ev.Text)
-				if err = e.Connect(target); err != nil {
-					native.Error(err.Error())
-					break
+				refreshHistory()
+			case 45:
+				if err := e.RemoveComputer(ev.Text); err != nil {
+					native.Error("無法移除連線紀錄：" + err.Error())
 				}
-				pendingNumber++
-				pendingID, pendingTab = target, fmt.Sprintf("pending-%d", pendingNumber)
-				native.Open(pendingTab, pendingID)
+				refreshHistory()
 			case 2:
 				clipboard.WriteText(ev.Text)
 			case 3:
@@ -222,6 +286,7 @@ func main() {
 					native.Error("無法儲存設定：" + err.Error())
 				} else {
 					native.Settings(e.Settings())
+					refreshHistory()
 					native.MainText(1, "設定已儲存")
 					if ev.A != 0 {
 						native.MainText(4, "")
@@ -281,9 +346,24 @@ func main() {
 				}
 				send(ev.Session, map[string]any{"type": "release_all_keys"})
 			case 25:
-				e.Command(ev.Session, []byte(ev.Text))
+				var command struct{ Type string }
+				if json.Unmarshal([]byte(ev.Text), &command) == nil && command.Type == "auth_request" {
+					if v := views[ev.Session]; v != nil {
+						if v.authPending {
+							native.Text(ev.Session, "正在等待授權結果，請稍候")
+							break
+						}
+						if err := e.Command(ev.Session, []byte(ev.Text)); err != nil {
+							native.Text(ev.Session, err.Error())
+						} else {
+							v.authPending = true
+						}
+					}
+				} else {
+					e.Command(ev.Session, []byte(ev.Text))
+				}
 			case 26:
-				send(ev.Session, map[string]any{"type": "auth_login", "password": ev.Text})
+				login(ev.Session, ev.Text)
 			case 27:
 				if err = e.SendFiles(ev.Session, strings.Split(ev.Text, "\n")); err != nil {
 					native.Error(err.Error())
@@ -359,7 +439,10 @@ func main() {
 				case "error":
 					native.Error(msg.Text)
 				case "open":
+					v := &viewState{deviceID: msg.Text, server: e.Settings().Server, numbers: map[string]int{}, clip: e.Settings().Clipboard}
 					if pendingTab != "" && pendingID == msg.Text {
+						v.autoPassword, v.server = pendingPassword, pendingServer
+						pendingPassword, pendingServer = "", ""
 						tab, cancelled := pendingTab, pendingClosed
 						pendingID, pendingTab, pendingClosed = "", "", false
 						if cancelled || !native.BindSession(tab, msg.Session) {
@@ -369,10 +452,15 @@ func main() {
 					} else {
 						native.Open(msg.Session, msg.Text)
 					}
-					views[msg.Session] = &viewState{numbers: map[string]int{}, clip: e.Settings().Clipboard}
+					views[msg.Session] = v
 					summary()
 				case "ready":
 					native.Text(msg.Session, "通道已就緒")
+					if v := views[msg.Session]; v != nil && v.autoPassword != "" {
+						password := v.autoPassword
+						v.autoPassword = ""
+						login(msg.Session, password)
+					}
 				case "peer_status", "file_status":
 					native.Text(msg.Session, msg.Text)
 				case "closed":
@@ -423,12 +511,29 @@ func main() {
 					case "source_frame_state":
 						native.SourceState(msg.Session, m.Reused)
 					case "auth_success":
+						v.authPending = false
 						v.role = m.Role
+						if err := e.RememberComputer(v.server, v.deviceID, v.attemptPassword); err != nil {
+							native.Text(msg.Session, "無法儲存連線紀錄："+err.Error())
+						}
+						v.attemptPassword = nil
+						refreshHistory()
+						send(msg.Session, map[string]any{"type": "history_wallpaper_request"})
 						send(msg.Session, map[string]any{"type": "clipboard_batch_hello"})
 						native.Authenticated(msg.Session, m.Role)
 						native.Clipboard(msg.Session, v.clip)
 						native.Text(msg.Session, fmt.Sprintf("已授權：%d", m.Role))
 						updateClipboard(msg.Session, v)
+					case "history_wallpaper":
+						if v.role > 0 && len(m.Data) <= base64.StdEncoding.EncodedLen(identity.MaxWallpaperBytes) {
+							data, err := base64.StdEncoding.DecodeString(m.Data)
+							if err == nil && native.ValidWallpaper(data) {
+								if err = e.RememberWallpaper(v.server, v.deviceID, data); err != nil {
+									native.Text(msg.Session, "無法儲存桌布："+err.Error())
+								}
+								refreshHistory()
+							}
+						}
 					case "session_chat":
 						if v.role > 0 && engine.ValidChat(m.Text) {
 							native.ChatText(msg.Session, m.Text, false)
@@ -455,6 +560,8 @@ func main() {
 						native.Control(msg.Session, v.controller, m.LocalActive)
 						v.setClipboardAllowed(v.clipBatch && v.clip && v.role >= int(auth.RoleStandard))
 					case "auth_fail":
+						v.authPending = false
+						v.attemptPassword = nil
 						native.Text(msg.Session, "通道已就緒")
 						native.Text(msg.Session, m.Message)
 					case "operation_error", "control_denied":
@@ -534,6 +641,18 @@ func keyCode(vk int, extended bool, scan int) string {
 		return fmt.Sprintf("Numpad%d", vk-0x60)
 	}
 	switch vk {
+	case 0xA0:
+		return "ShiftLeft"
+	case 0xA1:
+		return "ShiftRight"
+	case 0xA2:
+		return "ControlLeft"
+	case 0xA3:
+		return "ControlRight"
+	case 0xA4:
+		return "AltLeft"
+	case 0xA5:
+		return "AltRight"
 	case 16:
 		if scan == 0x36 {
 			return "ShiftRight"

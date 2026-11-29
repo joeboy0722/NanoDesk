@@ -43,6 +43,7 @@ const (
 	KEYEVENTF_EXTENDEDKEY = 0x0001
 	KEYEVENTF_KEYUP       = 0x0002
 	KEYEVENTF_UNICODE     = 0x0004
+	KEYEVENTF_SCANCODE    = 0x0008
 )
 
 // Win32 MOUSEINPUT 結構
@@ -271,21 +272,7 @@ func (c *InputController) SendKey(vk uint16, isDown bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	var input INPUT
-	input.Type = INPUT_KEYBOARD
-	ki := (*KEYBDINPUT)(unsafe.Pointer(&input.Ki[0]))
-	ki.WVk = vk
-
-	var flags uint32 = 0
-	// 判斷是否為擴展鍵 (如方向鍵、Insert/Delete/Home/End、PageUp/PageDown、右 Alt/Ctrl 等)
-	if isExtendedKey(vk) {
-		flags |= KEYEVENTF_EXTENDEDKEY
-	}
-
-	if !isDown {
-		flags |= KEYEVENTF_KEYUP
-	}
-	ki.DwFlags = flags
+	input := keyboardInput(vk, isDown)
 	if err := c.sendInputs([]INPUT{input}); err != nil {
 		return err
 	}
@@ -295,6 +282,36 @@ func (c *InputController) SendKey(vk uint16, isDown bool) error {
 		delete(c.pressedKeys, vk)
 	}
 	return nil
+}
+
+// IMEs need the physical modifier identity, including left/right scan codes.
+// Use the same representation on release and disconnect to avoid stuck modifiers.
+func keyboardInput(vk uint16, down bool) INPUT {
+	var event INPUT
+	event.Type = INPUT_KEYBOARD
+	ki := (*KEYBDINPUT)(unsafe.Pointer(&event.Ki[0]))
+	ki.WVk = vk
+	switch vk {
+	case 0x10, 0xA0:
+		ki.WScan = 0x2A
+	case 0xA1:
+		ki.WScan = 0x36
+	case 0x11, 0xA2, 0xA3:
+		ki.WScan = 0x1D
+	case 0x12, 0xA4, 0xA5:
+		ki.WScan = 0x38
+	}
+	if ki.WScan != 0 {
+		ki.WVk = 0
+		ki.DwFlags |= KEYEVENTF_SCANCODE
+	}
+	if isExtendedKey(vk) {
+		ki.DwFlags |= KEYEVENTF_EXTENDEDKEY
+	}
+	if !down {
+		ki.DwFlags |= KEYEVENTF_KEYUP
+	}
+	return event
 }
 
 // TypeText 直接以 Win32 Unicode 事件注入文字 (支援中文字、特殊符號，不受遠端輸入法狀態干擾)
@@ -343,16 +360,7 @@ func (c *InputController) ReleaseAllKeys() {
 
 	var inputs []INPUT
 	for vk := range c.pressedKeys {
-		var input INPUT
-		input.Type = INPUT_KEYBOARD
-		ki := (*KEYBDINPUT)(unsafe.Pointer(&input.Ki[0]))
-		ki.WVk = vk
-		var flags uint32 = KEYEVENTF_KEYUP
-		if isExtendedKey(vk) {
-			flags |= KEYEVENTF_EXTENDEDKEY
-		}
-		ki.DwFlags = flags
-		inputs = append(inputs, input)
+		inputs = append(inputs, keyboardInput(vk, false))
 	}
 
 	for button := range c.pressedButtons {
@@ -381,7 +389,9 @@ func (c *InputController) ReleaseAllKeys() {
 // 判斷是否為 Windows 擴展鍵 (Extended Key)
 func isExtendedKey(vk uint16) bool {
 	switch vk {
-	case 0x21, // VK_PRIOR (Page Up)
+	case 0xA3, // VK_RCONTROL
+		0xA5, // VK_RMENU
+		0x21, // VK_PRIOR (Page Up)
 		0x22, // VK_NEXT (Page Down)
 		0x23, // VK_END
 		0x24, // VK_HOME

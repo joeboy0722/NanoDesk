@@ -1,5 +1,28 @@
 # NanoDesk 驗證記錄
 
+## 2026-11-29 最近連線卡片與桌布
+
+- 本機 ID 下方加入可捲動的連線卡片；點擊連線、儲存密碼自動登入、右鍵編輯名稱／密碼及移除紀錄。只在授權成功後記住新連線及手動輸入的密碼；同一工作階段不重疊發送密碼與人工授權請求，避免把另一筆嘗試的密碼存成成功密碼。
+- 最多 100 筆成功連線紀錄，以最近連線時間排序，依伺服器隔離；名稱、密碼與桌布一併存進既有 DPAPI 加密狀態檔。編輯開啟後若伺服器已切換，拒絕把舊伺服器密碼寫到另一台同 ID 電腦。清除密碼、刪除後遲到的桌布回覆、保存失敗回復均有處理。
+- 每次授權成功後請求被控端桌布，以 Windows API 取得桌布並產生 480×270 JPEG 縮圖，限制 64 KiB；接收端限制尺寸及解碼格式。主機僅對已授權連線回覆，每個連線最多取一次，傳送前重查授權。舊版主機不回覆時維持原背景／預設底色。
+- 新增加密持久化、伺服器隔離、排序容量、修改清除、儲存失敗回復及縮圖驗證測試；實際直連與共享中繼的授權／桌布分段傳送整合測試通過 race 檢查。原生桌布擷取與 JPEG 驗證通過。
+- 啟用 `NANODESK_TEST_WORKSPACE_GUI=1` 的 `TestWorkspaceWindows` 通過 race 檢查，包含卡片點擊產生快速連線事件與設定頁隱藏卡片。另以無身分檔、無網路的合成資料預覽，經 computer-use 實際檢查卡片、右鍵選單、密碼遮蔽編輯視窗及捲動至最後一列。
+- `go test ./app` 的測試 EXE 會繼承 APP 的 `requireAdministrator` manifest，目前一般權限測試程序啟動遭 Windows 拒絕（要求提升權限）；未關閉正式 APP 的 UAC 設定。APP 正式程式另以實際建置及 vet 檢查；上述 engine、identity、native 與整合測試採各自不含 APP 啟動 manifest 的測試程序。
+
+## 2026-11-29 APP 啟動要求系統管理員權限
+
+- APP 專用資源加入 `requireAdministrator`、`uiAccess=false` 的 Windows manifest，一般版與伺服器匯出的預設連線版皆要求提升權限。既有僅觀看／一般控制／完全控制及主控權規則維持。
+- `build.ps1` 成功重建；從正式 APP 的 PE manifest 資源讀回並解析確認要求系統管理員權限，實際匯出預設連線版後再次讀回，確認 manifest 完整保留。`TestConfiguredAppExport`、`TestRoleAndControlIsolation`、`TestStandardShortcutsAllOrderings` 均通過 race 檢查。
+- 未在互動桌面觸發或核准 UAC，也未驗收實際工作管理員操作。本次設定不加入安全桌面支援；UAC 提示方式依 Windows 原有設定決定。
+
+## 2026-11-29 Shift 與直連動態畫質修正
+
+- 原生遠端畫布取得操作焦點時，低階鍵盤掛鉤直接轉送實體按鍵並攔截本機處理，避免本機輸入法先消耗 Shift 或組字按鍵。補齊掛鉤回報的左右 Shift／Ctrl／Alt 鍵碼；被控端的修飾鍵以掃描碼注入，正常放開與失焦釋放使用相同格式，右 Ctrl／Alt 保留擴展鍵旗標。
+- 影像目標由固定最高 3.5 Mbps 改為依螢幕解析度調整：1080p 為 8 Mbps，上限 12 Mbps，小解析度保留 3.5 Mbps。實際選中直連時不再受預留備用中繼限制；切至中繼後仍限制在中繼容量的 70%，保留多人觀看最低預算、丟包降速及產生端節奏控制。
+- `go test -race -buildvcs=false ./app/engine ./app ./app/native ./core/input ./core/desktop ./core/encoder -count=1 -timeout 180s` 通過。涵蓋修飾鍵掃描碼、左右鍵映射、解析度預算、備用中繼與實際路徑切換、丟包降速、既有輸入授權及影像預算回歸。
+- 新增 `TestNativeMotionBudgetsRoundTrip`，以移動細節圖樣驗證 1920×1080／8 Mbps 與 2560×1440／12 Mbps 的實際 Media Foundation 編解碼，兩組通過。此測試另行執行；未把可解碼視為畫質量測。
+- 使用者回報模糊出現在 APP 直連。尚未在使用者雙機環境重現或驗收 Shift 切換輸入法及動態清晰度；上述測試不代表實機問題已確認消失。直連較高碼率會增加網路用量。
+
 ## 2026-11-17 串流診斷與本機故障重現
 
 遠端階段亦已完成：固定 HTML 動態負載的 UDP／觀看端 TLS、雙觀看者與有效可見視窗十五分鐘長測，並取得被控端完整 JSONL。確認 33 ms 輪詢放大產生間隔，以及觀看佇列溢位／IDR 節流放大停頓；測試機外部畫面停止事件獨立註記。模式覆蓋限制、診斷統計修正、具體數據與回歸結果見 [STREAM-TRACE-REMOTE-RESULTS.md](STREAM-TRACE-REMOTE-RESULTS.md)。

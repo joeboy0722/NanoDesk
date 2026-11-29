@@ -233,7 +233,7 @@ func newStreamHub() (*StreamHub, error) {
 		inputCtrl:      inputCtrl,
 	}
 
-	// 預設為主要螢幕初始化 H.264 編碼器 (1920x1080 30FPS 2.5Mbps)
+	// Initialize at the primary monitor's resolution and available video budget.
 	if err := hub.initEncoderForCurrentMonitor(); err != nil {
 		capEngine.Close()
 		return nil, fmt.Errorf("初始化 H.264 編碼器失敗: %v", err)
@@ -624,6 +624,12 @@ func (h *StreamHub) takeKeyframeRequest(now time.Time) bool {
 // Caller owns h.mu (or is constructing the host before it starts).
 func (h *StreamHub) targetVideoBitrateLocked() int {
 	target := 3500
+	if h.currentMonitor >= 0 && h.currentMonitor < len(h.monitors) {
+		m := h.monitors[h.currentMonitor]
+		// Keep motion detail at native resolution when the path has capacity.
+		// 1080p gets 8 Mbps; smaller displays retain the existing 3.5 Mbps floor.
+		target = int(max(int64(3500), min(int64(12000), int64(m.Width)*int64(m.Height)*8000/(1920*1080))))
+	}
 	for c := range h.clients {
 		if h.validLocked(c) {
 			if budget, ok := c.conn.(interface{ VideoBitrateKbps() int }); ok {
