@@ -85,12 +85,7 @@ type InputController struct {
 
 // NewInputController 建立輸入控制器
 func NewInputController() *InputController {
-	c := &InputController{
-		pressedKeys: make(map[uint16]bool), pressedButtons: make(map[int]bool),
-	}
-	c.UpdateVirtualDesktopMetrics()
-	// 啟動被控端實體硬體鍵鼠動作監控 (實體優先搶佔)
-	globalOverride.StartMonitoring()
+	c := NewBoundInputController()
 	go func() {
 		ticker := time.NewTicker(25 * time.Millisecond)
 		defer ticker.Stop()
@@ -104,6 +99,33 @@ func NewInputController() *InputController {
 		}
 	}()
 	return c
+}
+
+// NewBoundInputController leaves release scheduling to its dedicated desktop
+// thread, so secure-desktop key releases never run on an unrelated Go thread.
+func NewBoundInputController() *InputController {
+	c := NewInputState()
+	c.UpdateVirtualDesktopMetrics()
+	globalOverride.StartMonitoring()
+	return c
+}
+func NewInputState() *InputController {
+	return &InputController{pressedKeys: make(map[uint16]bool), pressedButtons: make(map[int]bool)}
+}
+func (c *InputController) TrackKey(vk uint16, down bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if down {
+		c.pressedKeys[vk] = true
+	} else {
+		delete(c.pressedKeys, vk)
+	}
+}
+func (c *InputController) ForgetKeys() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.pressedKeys)
+	clear(c.pressedButtons)
 }
 
 // UpdateVirtualDesktopMetrics 取得整個 Windows 虛擬桌面 (跨所有多螢幕) 的絕對邊界

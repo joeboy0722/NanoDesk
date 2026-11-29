@@ -38,6 +38,7 @@ static HWND mainWindow, tabs, gear, closeTab, idText, statusText, targetEdit, in
     saveSettings;
 static HWND serverEdit, caEdit, viewEdit, standardEdit, adminEdit, limitEdit, unattendedCheck, clipboardCheck;
 static HWND caBrowse, connectionNotice;
+static HWND desktopServiceStatus, installDesktopService, removeDesktopService, startupCheck;
 static bool serverLocked = false;
 static bool running = true, settingsOpen = false, dirty = false, loading = false;
 static int inboundCount;
@@ -751,6 +752,15 @@ static void buildMain(HWND h) {
                         204, 80, 420, 220),
                   0);
     settingsField(label(settingsPane, L"伺服器網址（HTTPS）", 204, 80, 410, 24), 1);
+	settingsField(label(settingsPane,L"鎖定畫面支援",204,326,410,24),0);
+	desktopServiceStatus=label(settingsPane,L"正在檢查服務狀態…",204,358,410,48);
+	settingsField(desktopServiceStatus,0);
+	installDesktopService=control(settingsPane,L"BUTTON",L"安裝／更新服務",WS_TABSTOP,1301,204,418,190,36);
+	removeDesktopService=control(settingsPane,L"BUTTON",L"移除服務",WS_TABSTOP,1302,408,418,150,36);
+	settingsField(installDesktopService,0);settingsField(removeDesktopService,0);
+	startupCheck=control(settingsPane,L"BUTTON",L"登入 Windows 後以最高權限自動啟動（最小化）",BS_AUTOCHECKBOX | WS_TABSTOP,1303,204,474,420,32);
+	settingsField(startupCheck,0);
+	settingsField(label(settingsPane,L"鎖定後連入須先設定無人值守密碼，APP 仍須保持執行。解鎖使用 Windows 原本的登入憑證。",204,520,410,70),0);
     serverEdit = control(settingsPane, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, 1201, 204, 112, 410, 30);
     SendMessageW(serverEdit, EM_SETLIMITTEXT, 2048, 0);
     settingsField(serverEdit, 1);
@@ -900,6 +910,7 @@ static void menu(Remote *r, int id, HWND button) {
         AppendMenuW(m, MF_STRING, 2, L"Alt + Tab");
         AppendMenuW(m, MF_STRING, 3, L"顯示桌面");
         AppendMenuW(m, MF_STRING | (r->role < 3 ? MF_GRAYED : 0), 4, L"工作管理員");
+        AppendMenuW(m, MF_STRING | (r->role < 3 ? MF_GRAYED : 0), 5, L"Ctrl + Alt + Del");
     }
     if (id == 213) {
         AppendMenuW(m, MF_STRING | (r->clip ? MF_CHECKED : 0), 1, L"自動同步剪貼簿");
@@ -927,7 +938,7 @@ static void menu(Remote *r, int id, HWND button) {
     if (id == 211)
         command(r, choice == 1 ? "{\"type\":\"take_control\"}" : "{\"type\":\"release_control\"}");
     if (id == 212) {
-        const char *keys[] = {"", "win", "alt_tab", "win_d", "ctrl_shift_esc"};
+        const char *keys[] = {"", "win", "alt_tab", "win_d", "ctrl_shift_esc", "ctrl_alt_del"};
         command(r, std::string("{\"type\":\"special_key\",\"key\":\"") + keys[choice] + "\"}");
     }
     if (id == 213) {
@@ -1851,6 +1862,9 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             showPage();
         } else if (id == 1100)
             save(l == 1);
+        else if (id==1301) push(46);
+        else if (id==1302) push(47);
+        else if (id==1303 && HIWORD(w)==BN_CLICKED) push(48,"","",SendMessageW(startupCheck,BM_GETCHECK,0,0)==BST_CHECKED);
         else if (id == 1210 && HIWORD(w) == BN_CLICKED && !serverLocked)
             chooseCAFile();
         else if (id >= 1201 && id <= 1209 && !loading &&
@@ -2030,6 +2044,7 @@ extern "C" int ND_Poll(NDEvent *out) {
     return running ? 0 : -1;
 }
 extern "C" void ND_MainText(int which, const char *s) {
+    if(which==5){ShowWindow(mainWindow,SW_MINIMIZE);return;}
     if (which == 4) {
         dirty = false;
         closeSettings();
@@ -2049,6 +2064,14 @@ extern "C" void ND_MainText(int which, const char *s) {
     } else {
         SetWindowTextW(which == 1 ? statusText : inboundText, wide(s).c_str());
     }
+}
+extern "C" void ND_DesktopService(int installed,int active,int startup,int busy,const char *message) {
+    std::wstring status=wide(message);
+    if(status.empty()) status=busy?L"正在更新設定…":active?L"服務已啟動 · 支援鎖定畫面":installed?L"服務已安裝，尚未啟動":L"尚未安裝 · 鎖定時無法操作";
+    SetWindowTextW(desktopServiceStatus,status.c_str());
+    EnableWindow(installDesktopService,!busy);EnableWindow(removeDesktopService,installed && !busy);
+    EnableWindow(startupCheck,(installed || startup) && !busy);
+    SendMessageW(startupCheck,BM_SETCHECK,startup?BST_CHECKED:BST_UNCHECKED,0);
 }
 extern "C" void ND_Settings(const char *server, const char *ca, int unattended, const char *v, const char *s,
                             const char *a, int64_t limit, int clip, int relay, int tlsOnly, int locked) {

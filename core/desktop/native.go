@@ -33,9 +33,12 @@ type HostUI interface{ UpdateClientStats(int, string) }
 // Devices permits alternate platform implementations and deterministic pipeline
 // tests. The host owns these resources after successful construction.
 type Devices struct {
-	Capture capture.Capturer
-	Encoder *encoder.H264Encoder
-	Input   remoteInput
+	// CaptureFactory returns an initialized replacement, preserving a custom
+	// desktop/service transport during display and secure-desktop recovery.
+	CaptureFactory func() (capture.Capturer, error)
+	Capture        capture.Capturer
+	Encoder        *encoder.H264Encoder
+	Input          remoteInput
 }
 
 func NewWithDevices(mgr *auth.AuthManager, ui HostUI, d Devices) (*StreamHub, error) {
@@ -47,6 +50,7 @@ func NewWithDevices(mgr *auth.AuthManager, ui HostUI, d Devices) (*StreamHub, er
 		return nil, fmt.Errorf("no desktop monitors")
 	}
 	h := &StreamHub{done: make(chan struct{}), authMgr: mgr, hostGUI: ui, clients: map[*Client]bool{}, capEngine: d.Capture, inputCtrl: d.Input, monitors: monitors, currentMonitor: primaryMonitor(monitors), requestKeyNext: true}
+	h.captureFactory = d.CaptureFactory
 	if d.Encoder != nil {
 		h.encoder = d.Encoder
 	}

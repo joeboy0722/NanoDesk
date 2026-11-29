@@ -1,6 +1,7 @@
 package input
 
 import (
+	"kvm/core/winstation"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -59,6 +60,16 @@ var globalOverride = &MasterOverride{
 // 取得全域實體優先管理器
 func GetMasterOverride() *MasterOverride {
 	return globalOverride
+}
+
+func (m *MasterOverride) PhysicalSequence() int64 { return atomic.LoadInt64(&m.lastPhysicalNano) }
+
+func (m *MasterOverride) ObservePhysical(sequence int64) {
+	for current := atomic.LoadInt64(&m.lastPhysicalNano); sequence > current; current = atomic.LoadInt64(&m.lastPhysicalNano) {
+		if atomic.CompareAndSwapInt64(&m.lastPhysicalNano, current, sequence) {
+			return
+		}
+	}
 }
 
 // 判斷當前是否處於「實體人類操作中」的保護期 (若在保護期內，應丟棄遠端指令)
@@ -120,19 +131,23 @@ func (m *MasterOverride) StartMonitoring() {
 				return ret
 			})
 
-			hMouse, _, _ := procSetWindowsHookExW.Call(
-				uintptr(WH_MOUSE_LL),
-				mouseCallback,
-				0,
-				0,
-			)
-
-			hKbd, _, _ := procSetWindowsHookExW.Call(
-				uintptr(WH_KEYBOARD_LL),
-				kbdCallback,
-				0,
-				0,
-			)
+			var hMouse, hKbd uintptr
+			var bound *winstation.Desktop
+			unhook := func() {
+				if hMouse != 0 {
+					procUnhookWindowsHookEx.Call(hMouse)
+					hMouse = 0
+				}
+				if hKbd != 0 {
+					procUnhookWindowsHookEx.Call(hKbd)
+					hKbd = 0
+				}
+			}
+			install := func() {
+				hMouse, _, _ = procSetWindowsHookExW.Call(WH_MOUSE_LL, mouseCallback, 0, 0)
+				hKbd, _, _ = procSetWindowsHookExW.Call(WH_KEYBOARD_LL, kbdCallback, 0, 0)
+			}
+			install()
 
 			defer func() {
 				if hMouse != 0 {
@@ -153,11 +168,38 @@ func (m *MasterOverride) StartMonitoring() {
 				Pt      struct{ X, Y int32 }
 			}
 			var msg MSG
+			peek := modUser32.NewProc("PeekMessageW")
+			var nextDesktopCheck time.Time
 			for {
-				ret, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
-				if int32(ret) <= 0 {
-					break
+				if time.Now().After(nextDesktopCheck) {
+					nextDesktopCheck = time.Now().Add(100 * time.Millisecond)
+					if candidate, err := winstation.OpenInput(); err == nil {
+						if bound == nil || candidate.Name != bound.Name {
+							unhook()
+							if candidate.Bind() == nil {
+								if bound != nil {
+									bound.Close()
+								}
+								bound = candidate
+							} else {
+								candidate.Close()
+							}
+							install()
+						} else {
+							candidate.Close()
+						}
+					}
 				}
+				for {
+					ret, _, _ := peek.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, 1)
+					if ret == 0 {
+						break
+					}
+					if msg.Message == 0x12 {
+						return
+					}
+				}
+				time.Sleep(5 * time.Millisecond)
 			}
 		}()
 	})

@@ -21,6 +21,7 @@ import (
 	"kvm/core/clipboard"
 	"kvm/core/identity"
 	"kvm/core/input"
+	"kvm/core/securedesktop"
 )
 
 type viewState struct {
@@ -60,6 +61,13 @@ func (v *viewState) clipboardGrant() func() bool {
 }
 
 func main() {
+	if handled, err := securedesktop.HandleMode(os.Args[1:]); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	defer streamtrace.Close()
 	runtime.LockOSThread()
 	defer func() {
@@ -91,7 +99,7 @@ func main() {
 		native.Error(err.Error())
 		return
 	}
-	e, err := engine.NewWithServices(state, engine.Services{VideoSink: native.NewVideoSink(), Wallpaper: native.Wallpaper})
+	e, err := engine.NewWithServices(state, engine.Services{VideoSink: native.NewVideoSink(), Wallpaper: native.Wallpaper, HostFactory: securedesktop.NewHost})
 	if err != nil {
 		native.Error(err.Error())
 		return
@@ -103,6 +111,47 @@ func main() {
 	}
 	native.Settings(state.Settings)
 	native.History(e.History())
+	if len(os.Args) > 1 && os.Args[1] == "--autostart" {
+		native.MainText(5, "")
+	}
+	type serviceResult struct {
+		installed, running, startup bool
+		err                         error
+	}
+	serviceResults := make(chan serviceResult, 1)
+	serviceBusy := true
+	serviceInstalled, serviceRunning, startupEnabled := false, false, false
+	updateService := func(action int, enabled bool) {
+		go func() {
+			var changeErr error
+			switch action {
+			case 46:
+				changeErr = securedesktop.Install()
+			case 47:
+				changeErr = securedesktop.Uninstall()
+			case 48:
+				changeErr = securedesktop.SetStartup(enabled)
+			}
+			installed, running, err := securedesktop.ServiceStatus()
+			if changeErr == nil {
+				changeErr = err
+			}
+			if running {
+				if _, err := securedesktop.Probe(false); err != nil {
+					running = false
+					if changeErr == nil {
+						changeErr = err
+					}
+				}
+			}
+			startup, err := securedesktop.StartupEnabled()
+			if changeErr == nil {
+				changeErr = err
+			}
+			serviceResults <- serviceResult{installed, running, startup, changeErr}
+		}()
+	}
+	updateService(0, false)
 	if state.LastID != "" {
 		native.MainText(0, state.LastID)
 	}
@@ -237,11 +286,29 @@ func main() {
 		if result < 0 {
 			return
 		}
+		select {
+		case service := <-serviceResults:
+			serviceBusy = false
+			serviceInstalled, serviceRunning, startupEnabled = service.installed, service.running, service.startup
+			message := ""
+			if service.err != nil {
+				message = "設定未完成：" + service.err.Error()
+			}
+			native.DesktopService(serviceInstalled, serviceRunning, startupEnabled, false, message)
+			e.DisplayChanged()
+		default:
+		}
 		if time.Now().After(nextInbound) {
 			updateInbound()
 		}
 		if result > 0 {
 			switch ev.Kind {
+			case 46, 47, 48:
+				if !serviceBusy {
+					serviceBusy = true
+					native.DesktopService(serviceInstalled, serviceRunning, startupEnabled, true, "")
+					updateService(ev.Kind, ev.A != 0)
+				}
 			case 1:
 				connect(ev.Text, false)
 			case 44:

@@ -67,6 +67,22 @@ func TestWorkspaceWindows(t *testing.T) {
 	if pane == 0 {
 		t.Fatal("missing settings pane")
 	}
+	DesktopService(false, false, false, false, "")
+	for _, id := range []uintptr{1301, 1302, 1303} {
+		button := call("GetDlgItem", pane, id)
+		if button == 0 {
+			t.Fatal("missing desktop service settings")
+		}
+		want := id == 1301
+		if (call("IsWindowEnabled", button) != 0) != want {
+			t.Fatal("incorrect uninstalled service controls")
+		}
+	}
+	DesktopService(true, true, true, true, "")
+	if message(call("GetDlgItem", pane, 1303), 0xF0, 0, 0) != 1 || call("IsWindowEnabled", call("GetDlgItem", pane, 1301)) != 0 {
+		t.Fatal("service busy/startup state not reflected")
+	}
+	DesktopService(false, false, false, false, "")
 	for _, locked := range []bool{true, false} {
 		Settings(identity.Settings{Server: "https://example.test", ServerLocked: locked, UploadGiB: 1})
 		for _, id := range []uintptr{1201, 1202, 1210} {

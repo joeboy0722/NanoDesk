@@ -166,6 +166,7 @@ func (c *Client) writePump(h *StreamHub) {
 
 // 串流中樞管理器 (支援多人協同、輸入租約鎖與雷射筆廣播)
 type StreamHub struct {
+	captureFactory  func() (capture.Capturer, error)
 	streamWake      chan struct{}
 	streamReset     bool
 	streamViewers   bool
@@ -1147,10 +1148,7 @@ func (h *StreamHub) handleClientCommand(client *Client, msgBytes []byte) {
 	case "special_key":
 		keyName, _ := cmd["key"].(string)
 		// 特權組合鍵 (Ctrl+Alt+Del, 工作管理員) 僅限完全控制(RoleAdmin)
-		if keyName == "ctrl_alt_del" {
-			return
-		}
-		if keyName == "ctrl_shift_esc" {
+		if keyName == "ctrl_shift_esc" || keyName == "ctrl_alt_del" {
 			if role < auth.RoleAdmin {
 				return // 攔截非管理員使用特權鍵
 			}
@@ -1182,6 +1180,12 @@ func (h *StreamHub) handleClientCommand(client *Client, msgBytes []byte) {
 // 處理系統組合快捷鍵
 func (h *StreamHub) handleSpecialKey(client *Client, keyName string) {
 	switch keyName {
+	case "ctrl_alt_del":
+		if secure, ok := h.inputCtrl.(interface{ SendSecureAttention() error }); ok {
+			h.reportInputError(client, secure.SendSecureAttention())
+		} else {
+			h.reportInputError(client, fmt.Errorf("被控端未啟用安全桌面服務"))
+		}
 	case "win":
 		// 按下並放開 Win 鍵 (開啟開始功能表)
 		h.reportInputError(client, h.inputCtrl.SendKey(0x5B, true))

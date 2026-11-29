@@ -33,6 +33,11 @@ func Poll() (Event, int) {
 	return Event{int(v.kind), int(v.a), int(v.b), float64(v.x), float64(v.y), C.GoString(&v.session[0]), C.GoString(&v.text[0])}, result
 }
 func MainText(which int, s string) { p, f := str(s); defer f(); C.ND_MainText(C.int(which), p) }
+func DesktopService(installed, running, startup, busy bool, message string) {
+	p, f := str(message)
+	defer f()
+	C.ND_DesktopService(boolean(installed), boolean(running), boolean(startup), boolean(busy), p)
+}
 func Settings(s identity.Settings) {
 	a, fa := str(s.Server)
 	defer fa()

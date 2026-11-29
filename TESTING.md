@@ -1,5 +1,17 @@
 # NanoDesk 驗證記錄
 
+## 2026-11-29 鎖定畫面服務實作（待管理員實機驗收）
+
+先建立本機備份提交 `4330a3c` 與標記 `backup/pre-lockscreen-support-20261129`，再於 `codex/lockscreen-support` 分支修改。原有執行檔另保留於本機、不納入 Git 的 `nanodesk-diagnostics/pre-lockscreen-4330a3c/`。
+
+- 新增 LocalSystem 自動啟動服務、實體主控台工作階段中的無視窗輔助程序、受保護的安裝目錄及檔案、服務控制 ACL、父程序 job 清理和停止事件。服務／輔助模式在載入 APP 身分、DPAPI 與 GUI 前分流，不持有網路連線或角色密碼。
+- 擷取、輸入、狀態走不同的本機 named pipe；拒絕遠端 pipe client，檢查工作階段、SYSTEM／提升權限 token 與執行檔雜湊。訊息與像素尺寸／長度有上限，維持既有角色及主控權檢查。擷取及輸入在專屬 OS thread 跟隨目前輸入桌面；切換桌面、實體操作、管線斷線及正常停止時釋放按鍵。擷取重建保留服務工廠，不回退為無服務的一般桌面擷取器。
+- APP「一般」新增安裝／更新、移除服務、登入 Windows 後以最高權限最小化啟動。自動啟動排程使用目前使用者的 `InteractiveToken`／`HighestAvailable`，不存 Windows 密碼。Ctrl+Alt+Del 限完全控制，只有既有 Windows 原則允許服務產生 SAS 時才呼叫 `SimulateSAS`，不自動更改該原則。
+- `core/securedesktop` 的 race 測試通過：真實本機 overlapped pipe 傳送 1 MiB 像素、取消等待、拒絕非 SYSTEM 假服務／跨工作階段 client／未提升權限 client，正式 pipe ACL 拒絕目前一般權限使用者，以及訊息／像素上限、排程 XML 與 UTF-16 回讀。重解析點建立測試因目前帳戶無符號連結權限而明確跳過，未宣稱該案例已實測通過。
+- 角色限制、服務擷取工廠重建、一般輸入、APP 引擎及既有原生編解碼回歸通過。啟用 `NANODESK_TEST_WORKSPACE_GUI=1` 的原生視窗 race 測試通過，包含服務尚未安裝時、處理中及自動啟動勾選的介面狀態。
+- 廣泛 `go test -race -buildvcs=false ./core/... ./app/engine ./app/native ./server ./web/... -count=1 -timeout 240s` 中，除 `core/capture.TestGDIRepeatedInitReleasesHandles` 回報 `GDI BitBlt 失敗: The handle is invalid.` 外，其餘套件通過，server 110.838 秒。該 GDI 測試單獨重跑仍失敗；與備份提交比較，`core/capture` 原始碼沒有變更，先前驗證記錄亦曾出現同樣錯誤。未跳過或放寬此測試，不將完整回歸宣告為全綠。
+- 目前執行工具即使在 sandbox 外仍為未提升權限的使用者。尚未實際安裝／啟動 SYSTEM 服務、測試服務崩潰重啟與移除、註冊登入排程、重開機，或完成鎖定畫面擷取／輸入／解鎖。這些是下一步必要的管理員實機驗收，不能由通過的單元及 pipe 測試取代。
+
 ## 2026-11-29 最近連線卡片與桌布
 
 - 本機 ID 下方加入可捲動的連線卡片；點擊連線、儲存密碼自動登入、右鍵編輯名稱／密碼及移除紀錄。只在授權成功後記住新連線及手動輸入的密碼；同一工作階段不重疊發送密碼與人工授權請求，避免把另一筆嘗試的密碼存成成功密碼。

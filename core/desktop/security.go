@@ -179,13 +179,22 @@ func (h *StreamHub) recoverCapture() {
 	}
 	h.lastRecovery = time.Now()
 	h.capEngine.Close()
-	var next capture.Capturer = capture.NewDXGICapturer()
-	if err := next.Init(); err != nil {
-		next.Close()
-		next = capture.NewGDICapturer()
-		if err = next.Init(); err != nil {
-			next.Close()
+	var next capture.Capturer
+	if h.captureFactory != nil {
+		var err error
+		next, err = h.captureFactory()
+		if err != nil || next == nil {
 			return
+		}
+	} else {
+		next = capture.NewDXGICapturer()
+		if err := next.Init(); err != nil {
+			next.Close()
+			next = capture.NewGDICapturer()
+			if err = next.Init(); err != nil {
+				next.Close()
+				return
+			}
 		}
 	}
 	monitors := next.GetMonitors()
