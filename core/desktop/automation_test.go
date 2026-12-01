@@ -2,7 +2,9 @@ package desktop
 
 import (
 	"kvm/core/auth"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestAutomationChecksCurrentGrantAndRoleAtInjection(t *testing.T) {
@@ -35,6 +37,57 @@ func TestAutomationChecksCurrentGrantAndRoleAtInjection(t *testing.T) {
 	}
 	if err := h.AutomationAcquire(c); err == nil {
 		t.Fatal("invalid role acquired")
+	}
+}
+
+type stalledAutomationInput struct {
+	fakeInput
+	entered, release chan struct{}
+}
+
+func (f *stalledAutomationInput) SendKey(uint16, bool) error {
+	close(f.entered)
+	<-f.release
+	return nil
+}
+func TestAutomationRenewDoesNotWaitForSlowInputDevice(t *testing.T) {
+	h := testHub(t)
+	c := testClient(t, h, auth.RoleStandard)
+	device := &stalledAutomationInput{entered: make(chan struct{}), release: make(chan struct{})}
+	h.inputCtrl = device
+	var once sync.Once
+	defer once.Do(func() { close(device.release) })
+	if err := h.AutomationAcquire(c); err != nil {
+		t.Fatal(err)
+	}
+	inputDone := make(chan error, 1)
+	go func() {
+		inputDone <- h.AutomationApply(c, nil, 0, AutomationInput{Kind: "key", Key: "KeyA", Down: true}, func() bool { return true })
+	}()
+	select {
+	case <-device.entered:
+	case <-time.After(time.Second):
+		t.Fatal("input did not start")
+	}
+	renewed := make(chan error, 1)
+	go func() { renewed <- h.AutomationRenew(c) }()
+	select {
+	case err := <-renewed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(300 * time.Millisecond):
+		t.Fatal("heartbeat waited for stalled Windows input")
+	}
+	h.mu.Lock()
+	remaining := time.Until(h.controllerExpiry)
+	h.mu.Unlock()
+	if remaining < 4*time.Second {
+		t.Fatalf("AI heartbeat budget exceeds lease: %v", remaining)
+	}
+	once.Do(func() { close(device.release) })
+	if err := <-inputDone; err != nil {
+		t.Fatal(err)
 	}
 }
 

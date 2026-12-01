@@ -157,8 +157,8 @@ func (e *Endpoint) tools(s *mcp.Server) {
 	tool(s, e, "get_control_state", "Get this fixed remote's authorization state. Available after human stop.", func(ctx context.Context, a empty) (*mcp.CallToolResult, error) { return result(e.State()), nil })
 	tool(s, e, "request_control", "Ask the human to authorize this fixed remote. A pending request is not permission; wait for active state. Human confirmation is always required, including after Esc.", func(ctx context.Context, a empty) (*mcp.CallToolResult, error) { return result(e.Request()), nil })
 	tool(s, e, "release_control", "Release AI control and inputs. Screenshots and job queries also stop; existing background jobs continue.", func(ctx context.Context, a empty) (*mcp.CallToolResult, error) {
-		if e.State().Status != "active" {
-			return nil, fmt.Errorf("HUMAN_STOPPED: 人員手動停止控制")
+		if state := e.State(); state.Status != "active" {
+			return nil, controlFailure(state)
 		}
 		e.Stop("AI 已釋放控制")
 		return result(e.State()), nil

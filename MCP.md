@@ -1,10 +1,10 @@
-# NanoDesk MCP 測試版
+# NanoDesk MCP 測試版（0.1.1 心跳修正）
 
 開發前備份：`013aa4b98f56328044ff6cb913db7c0254bac3cd`，標籤 `backup/pre-mcp-plan-20261201`。實作分支：`codex/embedded-mcp`。
 
 ## 開始使用
 
-1. 兩端先從系統匣離開舊 APP，再啟動 `NanoDesk-App-MCP.exe`。測試版沿用原本的裝置身分與設定，不能與同身分的舊 APP 同時開啟。
+1. 兩端先從系統匣離開舊 APP，再啟動 `NanoDesk-App-MCP-HeartbeatFix.exe`。測試版沿用原本的裝置身分與設定，不能與同身分的舊 APP 同時開啟。重新啟用 MCP 後，使用新的 URL/token 連線。
 2. 由人員連線至被控端並完成授權。在遠端分頁工具列按 **AI**，設定 Port。`0` 表示由 Windows 找空閒 Port。
 3. 按「啟用 MCP」，複製畫面上的 URL 與 Bearer token 到 AI 客戶端。每個遠端分頁有自己的 URL/token；工具沒有遠端選擇參數。
 4. AI 必須先呼叫 `request_control`。人員在 APP 按「允許 AI 控制」後才生效；AI 可用 `get_control_state` 檢查狀態。
@@ -15,6 +15,8 @@ MCP 預設關閉，僅綁定 IPv4 `127.0.0.1`，每次啟用重新產生 token�
 ## 權限與工具
 
 所有操作均需人員授予當次 AI 控制許可，只有 `get_control_state`、`request_control` 可在停止後呼叫。Esc 後其他工具回報 `HUMAN_STOPPED` 與「人員手動停止控制」，包含截圖、輸出／進度查詢及取消。重新申請不會重播舊操作。
+
+人工點擊只會被阻擋，不會當成 Esc。若心跳確認失敗，狀態為 `interrupted`、工具回報 `CONTROL_INTERRUPTED`，與人員停止區分；仍需重新申請，不會因網路恢復自動重獲許可。心跳與一般工具的執行名額分開，允許最長 3 秒回應；被控端 AI 租約為 5 秒，等待輸入裝置時仍能更新。一般人工控制租約不受這項調整影響。
 
 | 被控端授權 | 可用工具 |
 | --- | --- |

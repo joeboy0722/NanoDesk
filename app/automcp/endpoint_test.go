@@ -3,9 +3,11 @@ package automcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,10 +16,11 @@ import (
 )
 
 type fakeRemote struct {
-	mu    sync.Mutex
-	calls int
-	gen   uint64
-	block chan struct{}
+	mu        sync.Mutex
+	calls     int
+	gen       uint64
+	block     chan struct{}
+	heartbeat func(context.Context) (json.RawMessage, error)
 }
 
 func (f *fakeRemote) AutomationStartTransfer(context.Context, string, string, uint64, engine.TransferArgs, bool) (any, error) {
@@ -34,10 +37,137 @@ func (f *fakeRemote) AutomationCall(ctx context.Context, sid, grant string, gene
 	f.mu.Lock()
 	f.calls++
 	f.mu.Unlock()
+	if action == "heartbeat" && f.heartbeat != nil {
+		return f.heartbeat(ctx)
+	}
 	if action == "capture" && f.block != nil {
 		<-f.block
 	}
 	return json.RawMessage(`{"role":3,"name":"test"}`), nil
+}
+
+func TestHeartbeatSurvivesBusyToolsAndSlowRoundTrip(t *testing.T) {
+	f := &fakeRemote{block: make(chan struct{})}
+	var release sync.Once
+	defer release.Do(func() { close(f.block) })
+	finished := make(chan struct{})
+	var heartbeatCalls atomic.Int32
+	f.heartbeat = func(ctx context.Context) (json.RawMessage, error) {
+		if heartbeatCalls.Add(1) == 1 {
+			select {
+			case <-time.After(1200 * time.Millisecond):
+				close(finished)
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return json.RawMessage(`{"role":3}`), nil
+	}
+	ep := openTest(t, f)
+	ep.Request()
+	if err := ep.Approve(true); err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 4)
+	for range 4 {
+		go func() { _, err := ep.call(context.Background(), 1, "capture", nil); results <- err }()
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		ep.mu.Lock()
+		busy := ep.inflight == 4
+		ep.mu.Unlock()
+		if busy {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("four calls did not enter")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	select {
+	case <-finished:
+	case <-time.After(5 * time.Second):
+		t.Fatal("heartbeat starved by user tools or one-second timeout")
+	}
+	if state := ep.State(); state.Status != "active" {
+		t.Fatalf("short stall revoked permission: %+v", state)
+	}
+	release.Do(func() { close(f.block) })
+	for range 4 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestOldHeartbeatFailureCannotStopReapprovedGrant(t *testing.T) {
+	started, release, next := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	defer releaseOnce.Do(func() { close(release) })
+	f := &fakeRemote{}
+	var calls atomic.Int32
+	f.heartbeat = func(ctx context.Context) (json.RawMessage, error) {
+		switch calls.Add(1) {
+		case 1:
+			close(started)
+			<-release
+			return nil, fmt.Errorf("UNKNOWN: delayed old heartbeat")
+		case 2:
+			close(next)
+		}
+		return json.RawMessage(`{"role":3}`), nil
+	}
+	ep := openTest(t, f)
+	ep.Request()
+	if err := ep.Approve(true); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("heartbeat did not start")
+	}
+	ep.Stop("人員手動停止控制")
+	ep.Request()
+	if err := ep.Approve(true); err != nil {
+		t.Fatal(err)
+	}
+	releaseOnce.Do(func() { close(release) })
+	select {
+	case <-next:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("old heartbeat stopped new authorization: %+v", ep.State())
+	}
+	if state := ep.State(); state.Status != "active" {
+		t.Fatal(state)
+	}
+}
+
+func TestHeartbeatFailureIsInterruptionAndRequiresReapproval(t *testing.T) {
+	f := &fakeRemote{heartbeat: func(context.Context) (json.RawMessage, error) { return nil, fmt.Errorf("REMOTE_OFFLINE") }}
+	ep := openTest(t, f)
+	ep.Request()
+	if err := ep.Approve(true); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for ep.State().Status == "active" {
+		if time.Now().After(deadline) {
+			t.Fatal("lost remote did not revoke permission")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if state := ep.State(); state.Status != "interrupted" {
+		t.Fatal(state)
+	}
+	_, err := ep.call(context.Background(), 1, "info", nil)
+	if err == nil || !strings.Contains(err.Error(), "CONTROL_INTERRUPTED") || strings.Contains(err.Error(), "HUMAN_STOPPED") {
+		t.Fatalf("wrong cause: %v", err)
+	}
+	if state := ep.Request(); state.Status != "pending" {
+		t.Fatal(state)
+	}
 }
 func (f *fakeRemote) AutomationGrant(context.Context, string, string) (uint64, error) {
 	f.mu.Lock()

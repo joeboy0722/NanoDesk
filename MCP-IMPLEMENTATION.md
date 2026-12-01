@@ -29,6 +29,6 @@ Shared resumable transfer engine for manual + MCP. Upload/download accept absolu
 - [x] 5. Shared durable transfers + manual pause/resume/cancel UI.
 - [x] 6. File tools, job-list UI, automated role/isolation/fault tests and APP/Web verification builds.
 
-Implementation and automated verification completed; cross-machine/multi-monitor/secure-desktop and chosen AI-client acceptance remain manual. See `MCP.md` for usage, exact limits and scope. Experimental binary: `NanoDesk-App-MCP.exe`; production binaries and installed service remain unchanged.
+Implementation and automated verification completed; multi-monitor/secure-desktop and chosen AI-client acceptance remain manual. One real remote completed screenshot, mouse movement, Escape and read-only PowerShell tests, then exposed the overly strict heartbeat timeout. Version 0.1.1 separates heartbeat capacity, permits 3-second responses within a 5-second AI lease, avoids waiting behind input injection, and distinguishes interrupted control from human Esc. Current experimental binary: `NanoDesk-App-MCP-HeartbeatFix.exe`; production binaries and installed service remain unchanged. See `MCP.md` for usage and limits; the repaired heartbeat still requires updated cross-machine acceptance.
 
 Do not push or publish without instruction. Keep Web below 8,000,000 bytes; do not rebuild/deploy Server unnecessarily. Known preexisting capture TestGDIRepeatedInitReleasesHandles fails with Access is denied in sandbox. All new tests and limitations must be reported accurately.

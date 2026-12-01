@@ -9,6 +9,18 @@ import (
 	"time"
 )
 
+// Keep the AI lease longer than one heartbeat round trip; manual input keeps
+// its existing two-second lease. Esc and token revocation still release at once.
+const automationLeaseDuration = 5 * time.Second
+
+func (h *StreamHub) automationExtendLease(c *Client) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.currentController == c {
+		h.controllerExpiry = time.Now().Add(automationLeaseDuration)
+	}
+}
+
 func (h *StreamHub) AutomationCredential(c *Client) (string, auth.Role) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -30,11 +42,12 @@ func (h *StreamHub) AutomationAcquire(c *Client) error {
 	if ok, reason := h.tryAcquireControl(c); !ok {
 		return fmt.Errorf("CONTROL_DENIED: %s", reason)
 	}
+	h.automationExtendLease(c)
 	return nil
 }
 func (h *StreamHub) AutomationRenew(c *Client) error {
-	h.inputMu.Lock()
-	defer h.inputMu.Unlock()
+	// Renewal does not inject input. It must remain responsive while a Windows
+	// input/broker call holds inputMu; the ownership and expiry are guarded by mu.
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !h.validLocked(c) {
@@ -46,7 +59,7 @@ func (h *StreamHub) AutomationRenew(c *Client) error {
 	if h.currentController != c || input.GetMasterOverride().IsOverridden() {
 		return fmt.Errorf("CONTROL_LOST")
 	}
-	h.controllerExpiry = time.Now().Add(2 * time.Second)
+	h.controllerExpiry = time.Now().Add(automationLeaseDuration)
 	return nil
 }
 
@@ -123,6 +136,7 @@ func (h *StreamHub) AutomationApply(c *Client, mon *capture.Monitor, epoch uint6
 	if ok, reason := h.tryAcquireControl(c); !ok {
 		return fmt.Errorf("CONTROL_DENIED: %s", reason)
 	}
+	h.automationExtendLease(c)
 	if mon != nil {
 		h.streamMu.Lock()
 		h.mu.Lock()

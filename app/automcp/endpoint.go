@@ -91,7 +91,7 @@ func Open(cfg Config) (*Endpoint, error) {
 	}
 	ep := &Endpoint{cfg: cfg, listener: listener, Token: randomID(), done: make(chan struct{}), httpSlots: make(chan struct{}, 16), state: State{Status: "waiting", RemoteID: cfg.RemoteID, Role: hello.Role}}
 	ep.URL = "http://" + listener.Addr().String() + "/mcp"
-	srv := mcp.NewServer(&mcp.Implementation{Name: "NanoDesk-" + cfg.RemoteID, Version: "0.1.0"}, nil)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "NanoDesk-" + cfg.RemoteID, Version: "0.1.1"}, nil)
 	ep.tools(srv)
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	ep.server = &http.Server{Handler: ep.protect(handler), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
@@ -213,8 +213,11 @@ func (e *Endpoint) Approve(approved bool) error {
 
 // Stop invalidates local calls synchronously; remote stop uses an independent lane.
 func (e *Endpoint) Stop(message string) {
+	e.stop("stopped", message, nil)
+}
+func (e *Endpoint) stop(status, message string, revision *uint64) {
 	e.mu.Lock()
-	if e.state.Status == "closed" {
+	if e.state.Status == "closed" || (revision != nil && (e.state.Status != "active" || e.revision != *revision)) {
 		e.mu.Unlock()
 		return
 	}
@@ -226,7 +229,7 @@ func (e *Endpoint) Stop(message string) {
 	grant := e.grant
 	done := make(chan struct{})
 	e.stopDone = done
-	e.state.Status = "stopped"
+	e.state.Status = status
 	e.state.Message = message
 	e.mu.Unlock()
 	e.changed()
@@ -269,8 +272,9 @@ func (e *Endpoint) call(ctx context.Context, role int, action string, args any) 
 func (e *Endpoint) invoke(ctx context.Context, role int, fn func(context.Context, string, uint64) (json.RawMessage, error)) (json.RawMessage, error) {
 	e.mu.Lock()
 	if e.state.Status != "active" {
+		state := e.state
 		e.mu.Unlock()
-		return nil, fmt.Errorf("HUMAN_STOPPED: 人員手動停止控制；請 request_control 並等待人員確認")
+		return nil, controlFailure(state)
 	}
 	if e.state.Role < role {
 		e.mu.Unlock()
@@ -291,11 +295,50 @@ func (e *Endpoint) invoke(ctx context.Context, role int, fn func(context.Context
 	data, err := fn(ctx, grant, generation)
 	e.mu.Lock()
 	valid := e.state.Status == "active" && e.revision == revision
+	state := e.state
 	e.mu.Unlock()
 	if !valid {
-		return nil, fmt.Errorf("HUMAN_STOPPED: 人員手動停止控制")
+		return nil, controlFailure(state)
 	}
 	return data, err
+}
+func controlFailure(state State) error {
+	if state.Status == "interrupted" {
+		return fmt.Errorf("CONTROL_INTERRUPTED: %s", state.Message)
+	}
+	return fmt.Errorf("HUMAN_STOPPED: 人員手動停止控制；請 request_control 並等待人員確認")
+}
+
+// Heartbeats have their own execution budget. Four concurrent user tools must
+// not prevent lease renewal, and delayed results belong only to their grant.
+func (e *Endpoint) renewHeartbeat() {
+	e.mu.Lock()
+	if e.state.Status != "active" {
+		e.mu.Unlock()
+		return
+	}
+	grant, generation, revision, active := e.grant, e.generation, e.revision, e.active
+	e.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(active, cancel)
+	defer stop()
+	raw, err := e.cfg.Remote.AutomationCall(ctx, e.cfg.Session, grant, generation, "heartbeat", nil)
+	var value struct {
+		Role int `json:"role"`
+	}
+	if err == nil && (json.Unmarshal(raw, &value) != nil || value.Role < 1 || value.Role > 3) {
+		err = fmt.Errorf("INVALID_HEARTBEAT_RESPONSE")
+	}
+	if err != nil {
+		e.stop("interrupted", "心跳確認失敗，控制已暫停，請重新申請："+err.Error(), &revision)
+		return
+	}
+	e.mu.Lock()
+	if e.state.Status == "active" && e.revision == revision {
+		e.state.Role = value.Role
+	}
+	e.mu.Unlock()
 }
 func (e *Endpoint) heartbeat() {
 	tick := time.NewTicker(500 * time.Millisecond)
@@ -305,26 +348,7 @@ func (e *Endpoint) heartbeat() {
 		case <-e.done:
 			return
 		case <-tick.C:
-			if e.State().Status != "active" {
-				continue
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-			raw, err := e.call(ctx, 1, "heartbeat", nil)
-			cancel()
-			if err != nil {
-				if e.State().Status == "active" {
-					e.Stop("控制已中斷，請重新申請：" + err.Error())
-				}
-				continue
-			}
-			var v struct {
-				Role int `json:"role"`
-			}
-			if json.Unmarshal(raw, &v) == nil {
-				e.mu.Lock()
-				e.state.Role = v.Role
-				e.mu.Unlock()
-			}
+			e.renewHeartbeat()
 		}
 	}
 }

@@ -1,5 +1,15 @@
 # NanoDesk 驗證記錄
 
+## 2026-12-01 MCP 實機測試與心跳誤停修正
+
+- 在使用者提供的 localhost MCP 端點，經 APP 內的人員核准後，成功探索 24 tools、讀取 1920×1080 螢幕截圖、移動滑鼠、以遠端 Escape 關閉檔案總管右鍵選單，並執行唯讀 PowerShell 查詢。Escape 後仍為 active；沒有點擊、修改遠端檔案或變更設定。token 與截圖未加入 Git。
+- 後續使用者回報點擊時停止，實際 MCP 狀態與截圖均顯示 `UNKNOWN: context deadline exceeded`，不是人員 Esc 原因。程式心跳只等 1 秒、共用四個工具執行名額，被控端更新租約也等待 inputMu；這些都會造成不必要的心跳失敗，不能把這次停止直接歸因於點擊事件。
+- MCP 0.1.1 將心跳改為獨立執行名額、3 秒等待，AI 專用租約 5 秒；更新租約只鎖擁有權資料，不等待 Windows／broker 輸入呼叫。一般人工租約仍維持原邏輯；Esc 仍立即失效並送優先 stop。舊 grant 的遲到心跳失敗不會撤銷新 grant。
+- 斷線／心跳失敗改為 interrupted／CONTROL_INTERRUPTED，Esc 仍是 stopped／HUMAN_STOPPED；兩者均取消排隊操作並要求人員重新授權，不會自動重獲控制。
+- 新增故障測試：四個截圖工具同時占滿執行名額時，1.2 秒心跳回應仍保持 active；輸入裝置卡住時租約照常更新；Esc 後重新核准不受舊心跳結果影響；真正連線失敗仍會中斷且須重新申請。
+- `go test -race -buildvcs=false ./app/automcp ./core/desktop ./app/engine ./app/native -count=1 -timeout 180s` 及這四個套件的 vet 通過。APP 修正版與 Web 驗證建置成功，Web 仍為 7,993,856 bytes；雜湊見 `BUILD-SIZES.txt`。
+- 修正版另建 `NanoDesk-App-MCP-HeartbeatFix.exe`，供兩端離開舊 APP 後測試；未覆寫使用者執行中的檔案、替換服務或部署 Server。修正後的實機慢連線驗收尚待更新兩端及重新核准。
+
 ## 2026-12-01 MCP 第一版
 
 - 開發前確認乾淨 baseline `013aa4b` 與 annotated tag `backup/pre-mcp-plan-20261201`，在 `codex/embedded-mcp` 開發。工具、操作方式與限制見 `MCP.md`。
