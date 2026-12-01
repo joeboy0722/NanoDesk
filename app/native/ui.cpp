@@ -17,6 +17,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <shellapi.h>
+#include <shlobj.h>
 
 static void adoptSnapshots();
 static HHOOK keyboardHook = nullptr;
@@ -90,6 +91,11 @@ struct Remote {
     ULONGLONG lastFrame = 0, lastKeyRequest = 0, noticeUntil = 0;
     bool sourceReused = false;
     bool authenticated = false, ended = false;
+    bool mcpActive = false, mcpEnabled = false;
+    HWND mcpWindow = nullptr, mcpBorder = nullptr;
+    HWND workWindow = nullptr;
+    std::vector<std::string> workIDs, workKinds;
+    std::wstring mcpConnection, mcpState = L"MCP 尚未啟用";
 };
 struct Pointer {
     double x, y;
@@ -167,6 +173,9 @@ static std::string escape(const std::wstring &s) {
 }
 static void push(int kind, const std::string &sid = "", const std::string &message = "", int a = 0, int b = 0,
                  double x = 0, double y = 0) {
+    auto ai = remotes.find(sid);
+    if (ai != remotes.end() && ai->second->mcpActive && ((kind >= 20 && kind <= 25) || kind == 30))
+        return;
     NDEvent e = {};
     e.kind = kind;
     e.a = a;
@@ -335,8 +344,10 @@ static LRESULT CALLBACK tabPaintProc(HWND h, UINT msg, WPARAM w, LPARAM l, UINT_
 static void drawCategory(DRAWITEMSTRUCT *item) {
     if (item->itemID == UINT(-1))
         return;
-    wchar_t name[128] = {};
-    SendMessageW(item->hwndItem, LB_GETTEXT, item->itemID, (LPARAM)name);
+    LRESULT length=SendMessageW(item->hwndItem,LB_GETTEXTLEN,item->itemID,0);
+    if(length<0 || length>1024*1024)return;
+    std::wstring name(size_t(length)+1,L'\0');
+    SendMessageW(item->hwndItem, LB_GETTEXT, item->itemID, (LPARAM)name.data());
     bool selected = (item->itemState & ODS_SELECTED) != 0;
     RECT r = item->rcItem;
     fill(item->hDC, r, highContrast ? GetSysColor(selected ? COLOR_HIGHLIGHT : COLOR_WINDOW) :
@@ -346,7 +357,7 @@ static void drawCategory(DRAWITEMSTRUCT *item) {
                                           selected ? blue : ink);
     HGDIOBJ previous = SelectObject(item->hDC, font);
     r.left += S(12);
-    DrawTextW(item->hDC, name, -1, &r, DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    DrawTextW(item->hDC, name.c_str(), -1, &r, DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     if (item->itemState & ODS_FOCUS)
         DrawFocusRect(item->hDC, &item->rcItem);
     SelectObject(item->hDC, previous);
@@ -833,7 +844,7 @@ static void layout(Remote *r) {
     RECT rc;
     GetClientRect(r->hwnd, &rc);
     int w = rc.right, h = rc.bottom;
-    int mw = std::max(S(40), w - S(9 * 40 + 34));
+    int mw = std::max(S(40), w - S(10 * 40 + 34));
     bool overflow = S(int(r->screens.size()) * 40) > mw;
     int header = overflow ? 60 : 40;
     SetWindowPos(r->authLabel, nullptr, S(24), S(110), std::max(1, w - S(48)), S(48), SWP_NOZORDER);
@@ -870,6 +881,12 @@ static void layout(Remote *r) {
     SetScrollPos(r->viewport, SB_VERT, r->scrollY, TRUE);
     SetWindowPos(r->canvas, nullptr, std::max(0, (vw - cw) / 2) - r->scrollX,
                  std::max(0, (vh - ch) / 2) - r->scrollY, cw, ch, SWP_NOZORDER);
+    if (r->mcpBorder) {
+        SetWindowPos(r->mcpBorder, HWND_TOP, 0, 0, vw, vh, SWP_NOACTIVATE);
+        HRGN outer = CreateRectRgn(0,0,vw,vh), inner = CreateRectRgn(S(8),S(8),std::max(S(8),vw-S(8)),std::max(S(8),vh-S(8)));
+        CombineRgn(outer,outer,inner,RGN_DIFF); DeleteObject(inner);
+        SetWindowRgn(r->mcpBorder,outer,TRUE);
+    }
 }
 static void chooseCAFile() {
     wchar_t path[2049] = {};
@@ -945,6 +962,8 @@ static void menu(Remote *r, int id, HWND button) {
     if (id == 214) {
         AppendMenuW(m, MF_STRING, 1, L"傳送檔案");
         AppendMenuW(m, MF_STRING, 2, L"取消傳輸");
+        AppendMenuW(m, MF_STRING, 3, L"傳送資料夾");
+        AppendMenuW(m, MF_STRING, 4, L"傳輸工作（暫停／續傳／取消）");
     }
     RECT rc;
     GetWindowRect(button, &rc);
@@ -980,15 +999,23 @@ static void menu(Remote *r, int id, HWND button) {
     if (id == 214) {
         if (choice == 1)
             chooseFiles(r);
-        else
+        else if (choice == 2)
             push(31, r->sid);
+        else if(choice==3){
+            BROWSEINFOW info={};info.hwndOwner=hostOf(r);info.lpszTitle=L"選擇要傳送的資料夾";info.ulFlags=BIF_RETURNONLYFSDIRS|BIF_NEWDIALOGSTYLE;
+            PIDLIST_ABSOLUTE item=SHBrowseForFolderW(&info);
+            if(item){wchar_t path[MAX_PATH]={};if(SHGetPathFromIDListW(item,path))push(27,r->sid,utf8(path));CoTaskMemFree(item);}
+        } else if(choice==4) push(54,r->sid);
     }
 }
+#include "mcp_ui.h"
+
 static LRESULT CALLBACK canvasProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if(forwardAppCommand(msg,l)) return TRUE;
     Remote *r = remote(h);
     if (!r)
         return DefWindowProcW(h, msg, w, l);
+    if(r->mcpActive&&msg>=WM_MOUSEFIRST&&msg<=WM_MOUSELAST)return msg==WM_XBUTTONDOWN||msg==WM_XBUTTONUP?TRUE:0;
     switch (msg) {
     case WM_PAINT: {
         PAINTSTRUCT ps;
@@ -1241,6 +1268,8 @@ static LRESULT CALLBACK remoteProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             SetWindowTextW(r->password, L"");
         } else if (id >= 210 && id <= 214)
             menu(r, id, (HWND)l);
+        else if (id == 229)
+            openMCP(r);
         else if (id == 215) {
             r->laser = !r->laser;
             icons[(HWND)l].selected = r->laser;
@@ -1256,6 +1285,7 @@ static LRESULT CALLBACK remoteProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_CLOSE:
+        if(r->mcpEnabled){push(59,r->sid);return 0;}
         if (r->fullscreen)
             fullscreen(r);
         push(28, r->sid);
@@ -1277,11 +1307,14 @@ static LRESULT CALLBACK remoteProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             icons.erase(tool);
         for (HWND screen : r->screens)
             icons.erase(screen);
-        for (HWND panel : {r->infoPanel, r->membersPanel, r->chatWindow, r->tooltip})
+        for (HWND panel : {r->infoPanel, r->membersPanel, r->chatWindow, r->tooltip, r->mcpWindow, r->workWindow})
             if (IsWindow(panel))
                 DestroyWindow(panel);
         KillTimer(h, 1);
         r->ended = true;
+        r->mcpWindow = nullptr;
+        r->workWindow = nullptr;
+        r->mcpBorder = nullptr;
         r->hwnd = nullptr;
         r->decoder.reset();
         return 0;
@@ -1953,6 +1986,18 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 static LRESULT CALLBACK keyboardProc(int code, WPARAM w, LPARAM l) {
     if (code == HC_ACTION) {
         auto *k = (KBDLLHOOKSTRUCT *)l;
+        if (!(k->flags & LLKHF_INJECTED) && k->vkCode == VK_ESCAPE) {
+            static bool stopping = false;
+            bool up = (k->flags & LLKHF_UP) != 0;
+            if (stopping) { if(up) stopping=false; return 1; }
+            for (auto &entry : remotes) {
+                Remote *r=entry.second.get();
+                if (r->mcpActive && ((r->workWindow&&inputForeground()==r->workWindow) || (r->mcpWindow&&inputForeground()==r->mcpWindow) || (inputForeground()==hostOf(r) && (r->detached || selectedRemote==r)))) {
+                    if (!up) { stopping=true; stopMCP(r); }
+                    return 1;
+                }
+            }
+        }
         if (!injectedInputTag || k->dwExtraInfo!=injectedInputTag) {
             HWND focus = GetFocus();
             Remote *target = nullptr;
@@ -2023,7 +2068,7 @@ extern "C" int ND_Init() {
                               {L"NDPanel", panelProc}, {L"NDDetached", detachedProc},
                               {L"NDInbound", inboundProc}, {L"NDChat", chatProc},
                               {L"NDSettings", settingsProc}, {L"NDHistory", historyProc},
-                              {L"NDHistoryEdit", historyEditProc}};
+                              {L"NDHistoryEdit", historyEditProc}, {L"NDMCP", mcpProc}, {L"NDMCPBorder", mcpBorderProc}, {L"NDWork", workProc}};
     for (auto c : classes) {
         WNDCLASSEXW wc = {};
         wc.cbSize = sizeof(wc);
@@ -2203,6 +2248,8 @@ extern "C" void ND_Open(const char *sid, const char *id) {
         EnableWindow(b, FALSE);
     }
     EnableWindow(r->tools.back(), TRUE);
+    HWND aiButton = icon(r->hwnd,r->tooltip,229,L"AI",L"MCP AI 控制（預設關閉）",0,8);
+    r->tools.insert(r->tools.end()-1,aiButton);
     r->status = label(r->hwnd, L"正在建立加密連線…", 12, 48, 900, 24);
     r->chatButton = control(r->hwnd, L"BUTTON", L"對話", WS_TABSTOP, 219, 0, 0, 84, 28);
     EnableWindow(r->chatButton, FALSE);

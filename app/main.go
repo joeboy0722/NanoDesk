@@ -164,6 +164,8 @@ func main() {
 	})
 	e.Start()
 	views := map[string]*viewState{}
+	mcpUI := newMCPUI(e)
+	defer mcpUI.closeAll()
 	var pendingID, pendingTab string
 	var pendingPassword, pendingServer string
 	var pendingClosed bool
@@ -303,6 +305,7 @@ func main() {
 		}
 	}
 	for {
+		mcpUI.drain()
 		ev, result := native.Poll()
 		if result < 0 {
 			return
@@ -327,6 +330,25 @@ func main() {
 		}
 		if result > 0 {
 			switch ev.Kind {
+			case 50:
+				if v := views[ev.Session]; v != nil && v.role > 0 {
+					mcpUI.enable(ev.Session, v.deviceID, ev.A)
+				}
+			case 51:
+				mcpUI.jobs(ev.Session, true)
+			case 52:
+				mcpUI.approve(ev.Session, ev.A != 0)
+			case 53:
+				mcpUI.stop(ev.Session)
+			case 54:
+				mcpUI.jobs(ev.Session, false)
+			case 56:
+				mcpUI.jobAction(ev.Session, ev.Text)
+			case 57:
+				mcpUI.close(ev.Session)
+			case 59:
+				mcpUI.closingTabs[ev.Session] = true
+				mcpUI.jobs(ev.Session, true)
 			case 46, 47, 48:
 				if !serviceBusy {
 					serviceBusy = true
@@ -462,6 +484,7 @@ func main() {
 					native.Error(err.Error())
 				}
 			case 28:
+				mcpUI.close(ev.Session)
 				if ev.Session == pendingTab {
 					pendingClosed = true
 					native.Forget(ev.Session)
@@ -562,6 +585,7 @@ func main() {
 							break
 						}
 					}
+					mcpUI.close(msg.Session)
 					if v := views[msg.Session]; v != nil {
 						v.setClipboardAllowed(false)
 					}

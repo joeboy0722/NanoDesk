@@ -39,13 +39,19 @@ func (p *Peer) setupFileChannel(d *webrtc.DataChannel) {
 // One producer at a time admits bounded messages to SCTP. The transport gate
 // separately gives SRTP precedence over already admitted DTLS datagrams.
 func (p *Peer) sendBulk(data []byte, cancel <-chan struct{}, valid func() bool) error {
-	p.bulk.init()
-	p.bulk.mu.Lock()
-	defer p.bulk.mu.Unlock()
 	p.mu.Lock()
 	d, closed := p.file, p.closed
 	p.mu.Unlock()
 	if closed || d == nil {
+		return fmt.Errorf("檔案通道已關閉")
+	}
+	return p.sendBulkOn(d, data, cancel, valid)
+}
+func (p *Peer) sendBulkOn(d *webrtc.DataChannel, data []byte, cancel <-chan struct{}, valid func() bool) error {
+	p.bulk.init()
+	p.bulk.mu.Lock()
+	defer p.bulk.mu.Unlock()
+	if d == nil {
 		return fmt.Errorf("檔案通道已關閉")
 	}
 	start := time.Now()

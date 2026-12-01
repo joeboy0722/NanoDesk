@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -209,6 +210,49 @@ func (e *Engine) SendFiles(sid string, paths []string) error {
 	if p == nil {
 		return fmt.Errorf("連線已結束")
 	}
+	p.automation.mu.Lock()
+	channel := p.automation.channel
+	p.automation.mu.Unlock()
+	if e.state != nil && e.state.Path != "" && channel != nil && channel.ReadyState() == webrtc.DataChannelStateOpen {
+		if len(paths) == 0 || len(paths) > 4 {
+			return fmt.Errorf("每批最多 4 個檔案／資料夾")
+		}
+		for _, path := range paths {
+			if _, err := os.Stat(path); err != nil {
+				return err
+			}
+		}
+		go func() {
+			probeCtx, probeCancel := context.WithTimeout(e.ctx, 2*time.Second)
+			_, probeErr := e.AutomationCall(probeCtx, sid, "", 0, "hello", nil)
+			probeCancel()
+			if probeErr != nil {
+				if err := e.sendLegacyFiles(sid, paths); err != nil {
+					e.emit(Event{Kind: "file_status", Session: sid, Text: "對端無法使用可續傳傳輸：" + err.Error()})
+				}
+				return
+			}
+			for _, path := range paths {
+				e.emit(Event{Kind: "file_status", Session: sid, Text: "正在檢查來源檔案／資料夾：" + path})
+				ctx, cancel := context.WithTimeout(e.ctx, 5*time.Minute)
+				value, err := e.AutomationStartTransfer(ctx, sid, "", 0, TransferArgs{Source: path}, true)
+				cancel()
+				message := fmt.Sprintf("可續傳工作：%v", value)
+				if err != nil {
+					message = "傳輸無法開始：" + err.Error()
+				}
+				e.emit(Event{Kind: "file_status", Session: sid, Text: message})
+			}
+		}()
+		return nil
+	}
+	return e.sendLegacyFiles(sid, paths)
+}
+func (e *Engine) sendLegacyFiles(sid string, paths []string) error {
+	p := e.get(sid)
+	if p == nil {
+		return fmt.Errorf("連線已結束")
+	}
 	if len(paths) == 0 || len(paths) > 100 {
 		return fmt.Errorf("每批最多 100 個檔案")
 	}
@@ -281,6 +325,28 @@ func (e *Engine) SendFiles(sid string, paths []string) error {
 	return nil
 }
 func (e *Engine) CancelFiles(sid string) {
+	if e.transfers != nil {
+		if p := e.get(sid); p != nil {
+			e.transfers.mu.Lock()
+			var ids []string
+			for _, j := range e.transfers.jobs {
+				if j.Owner == p.automationOwner && (j.State == "running" || j.State == "paused") {
+					ids = append(ids, j.ID)
+				}
+			}
+			e.transfers.mu.Unlock()
+			go func() {
+				for _, id := range ids {
+					ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
+					_, err := e.AutomationTransfer(ctx, sid, id, "cancel")
+					cancel()
+					if err != nil {
+						e.emit(Event{Kind: "file_status", Session: sid, Text: "取消傳輸失敗，請從工作清單重試：" + err.Error()})
+					}
+				}
+			}()
+		}
+	}
 	if p := e.get(sid); p != nil {
 		p.mu.Lock()
 		if p.sending && p.fileCancel != nil {

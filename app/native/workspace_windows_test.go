@@ -275,6 +275,36 @@ func TestWorkspaceWindows(t *testing.T) {
 		return got
 	}
 	drainInput()
+	MCP("first", "", "active", true, true, false)
+	if border := classWindow(viewport, "NDMCPBorder"); border == 0 || call("IsWindowVisible", border) == 0 {
+		t.Fatal("AI control border missing")
+	}
+	testKeyboard(0x41, 0, 0, 0)
+	message(canvas, 0x201, 1, mousePoint(10, 10))
+	message(canvas, 0x202, 0, mousePoint(10, 10))
+	message(main, 0x319, canvas, 44<<16)
+	testKeyboard(0x1b, 0x10, 0, uintptr(input.InjectedInputTag))
+	for _, event := range drainInput() {
+		if event.Kind >= 20 && event.Kind <= 25 || event.Kind == 53 {
+			t.Fatalf("human/injected input escaped AI guard: %+v", event)
+		}
+	}
+	if testKeyboard(0x1b, 0, 0, 0) != 1 || testKeyboard(0x1b, 0x80, 0, 0) != 1 {
+		t.Fatal("physical Esc not consumed")
+	}
+	stops := 0
+	for _, event := range drainInput() {
+		if event.Kind == 53 && event.Session == "first" {
+			stops++
+		}
+		if event.Kind == 23 {
+			t.Fatal("Esc stop leaked to remote")
+		}
+	}
+	if stops != 1 {
+		t.Fatalf("Esc stop events %d", stops)
+	}
+	MCP("first", "", "waiting", false, false, false)
 	for _, vk := range []int{0x7c, 0x87, 0xa6, 0xad, 0xb3, 0xe2, 0xa1} {
 		if testKeyboard(vk, 0, 0, 0) != 1 || testKeyboard(vk, 0x80, 0, 0) != 1 {
 			t.Fatalf("supported key %x not captured", vk)

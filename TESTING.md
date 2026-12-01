@@ -1,5 +1,18 @@
 # NanoDesk 驗證記錄
 
+## 2026-12-01 MCP 第一版
+
+- 開發前確認乾淨 baseline `013aa4b` 與 annotated tag `backup/pre-mcp-plan-20261201`，在 `codex/embedded-mcp` 開發。工具、操作方式與限制見 `MCP.md`。
+- APP 內嵌官方 Go SDK 的 Streamable HTTP，預設關閉、每遠端分頁各自提供 127.0.0.1 listener 與 token。24 tools 無遠端選擇參數。SDK 實際 HTTP initialize/list/call 測試覆蓋 Bearer、Host/Origin 防護、未核准／Esc／遲到截圖及重新申請。
+- Win32 workspace 測試驗證黃色漸層邊框、人工鍵盤／滑鼠／HID 命令阻擋、實體 Esc 停止且不送往遠端、自己的注入事件不會解除 AI 控制。MCP 與遠端分頁關閉前提供工作清單，由人員逐項停止或保留。
+- 使用假擷取／輸入裝置的實際本機兩端 WebRTC 測試驗證 grant/stop、選取另一顯示器截圖、重複操作不重注入、鎖住大資料 sender 時輸入與停止仍能完成、停止後舊 grant 拒絕。特權組合鍵以假裝置驗證 broker 路由，未鎖定實際使用者桌面。
+- 實際 PowerShell 程序測試涵蓋變數／目錄／模組保留、外部退出碼不殘留、terminating/nonterminating error 區分、取消與身分隔離。WebRTC 中斷後工作仍完成；撤銷 token 後 watcher 停止工作／子程序。Shell 不進 SYSTEM broker。
+- 手動／MCP 共用 receiver checkpoint；WebRTC 覆蓋一般控制手動資料夾、MCP 雙向資料夾、中文與空目錄、Esc 後已啟動傳輸持續、暫停與控制端 checkpoint 重載續傳。receiver 覆蓋先回報資料夾衝突、部分資料經重開繼續、來源相同大小但內容變更、未完成檔前綴被修改、取消不刪已完成檔。
+- 最後重複測試曾抓到偶發 Windows `ERROR_INVALID_NAME`：隔離測試以受控的相鄰 UTF-16 字元重現 Win32 rename 讀取未終止路徑的行為。提交保留檔案 handle、補上明確 NUL 與正確長度，修正後 300 次不同長度中文檔名／覆寫，以及三輪完整 engine race 測試通過；另確認舊端點遲到 stop 不會撤銷新端點授權。
+- `go test -race -buildvcs=false ./app/engine ./app/automcp ./app/filework ./app/native ./core/desktop -count=1 -timeout 180s` 與 focused vet 通過。原生檔案 handle 測試在沙箱內會 Access denied，已於沙箱外的同一使用者環境實際通過；沒有略過測試或放寬檔案檢查。
+- APP 主套件受既有 requireAdministrator manifest 影響，普通測試程序無法直接啟動；已 compile-only 驗證主套件，並建置獨立 `NanoDesk-App-MCP.exe`。既有 capture 套件的 GDI handle Access denied 問題未在本次修改，沒有宣稱全倉測試全綠。
+- Web 驗證建置仍小於 8,000,000 bytes；APP 大於原先 8 MB 目標。保留正式 APP/Web/Server EXE，未重建或部署 Server、未替換服務、未重啟使用者 APP。兩台實機／多螢幕／鎖定桌面／指定 AI 客戶端完整驗收待做；沒有自動使用使用者既有遠端連線或密碼測試。
+
 ## 2026-12-01 安全桌面擷取相容路徑
 
 - 使用者確認只有鎖定／登入畫面異常，一般桌面正常；前次解碼恢復修正後仍出現 NanoDesk 黑底。安全桌面改為 GDI 優先、初始化失敗後試 DXGI；GDI 擷取失敗則在目前桌面記住並優先改試 DXGI，切換桌面後清除。一般桌面保留 DXGI 優先，不依黑色比例臆測或遮蔽合法的黑畫面。

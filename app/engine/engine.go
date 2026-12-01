@@ -3,7 +3,9 @@ package engine
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"kvm/core/streamtrace"
@@ -38,6 +40,11 @@ type Event struct {
 	Run                 func()
 }
 type Engine struct {
+	transferOnce        sync.Once
+	transfers           *transferManager
+	transferErr         error
+	shellOnce           sync.Once
+	shell               *shellManager
 	mu                  sync.Mutex
 	state               *identity.State
 	conn                *websocket.Conn
@@ -66,6 +73,8 @@ type Services struct {
 	ReceiveDirectory func() (string, error)
 }
 type Peer struct {
+	automationOwner     string
+	automation          automationPeer
 	videoGeneration     uint64
 	traceRelayTLS       atomic.Bool
 	traceID             atomic.Uint64
@@ -457,6 +466,13 @@ func (e *Engine) DisconnectAll() {
 	}
 }
 func (e *Engine) Close() {
+	e.cancel()
+	if e.transfers != nil {
+		e.transfers.close()
+	}
+	if e.shell != nil {
+		e.shell.close()
+	}
 	if e.services.VideoSink != nil {
 		defer e.services.VideoSink.Close()
 	}
@@ -465,7 +481,6 @@ func (e *Engine) Close() {
 			h.Close()
 		}
 	}()
-	e.cancel()
 	e.Reconnect()
 	e.DisconnectAll()
 }
@@ -483,7 +498,7 @@ func (e *Engine) Approve(sid, request string, role int) {
 		c := p.client
 		p.mu.Unlock()
 		if c != nil {
-			e.host.Load().Grant(c, token)
+			e.automationBind(p, func() bool { return e.host.Load().Grant(c, token) })
 		}
 	}
 }
@@ -559,6 +574,8 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 		return err
 	}
 	p := &Peer{relaySocket: relaySocket, relayMux: relayMux, engine: e, sid: m.Session, id: m.Target, ip: m.IP, caller: m.Caller, pc: pc, fileAck: make(chan fileMeta, 8)}
+	ownerHash := sha256.Sum256(m.Public)
+	p.automationOwner = hex.EncodeToString(ownerHash[:])
 	if m.Caller && e.services.VideoSink != nil {
 		p.videoGeneration = e.services.VideoSink.OpenSession(p.sid)
 		e.videoMu.Lock()
@@ -612,6 +629,10 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 			return er
 		}
 		p.setControl(ctrl)
+		if er := p.openAutomationChannels(); er != nil {
+			p.Close()
+			return er
+		}
 		file, er := pc.CreateDataChannel("files", nil)
 		if er != nil {
 			p.Close()
@@ -765,6 +786,8 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 		}()
 		pc.OnDataChannel(func(d *webrtc.DataChannel) {
 			switch d.Label() {
+			case "automation", "automation-stop":
+				p.setAutomationChannel(d)
 			case "control":
 				p.setControl(d)
 			case "filemeta":
@@ -1028,7 +1051,7 @@ func (p *Peer) handle(b []byte) {
 			p.send([]byte(`{"type":"auth_fail","message":"密碼錯誤或嘗試過多"}`))
 			return
 		}
-		e.host.Load().Grant(c, token)
+		e.automationBind(p, func() bool { return e.host.Load().Grant(c, token) })
 		return
 	}
 	if msg.Type == "session_chat" {
@@ -1038,6 +1061,9 @@ func (p *Peer) handle(b []byte) {
 		return
 	}
 	host := e.host.Load()
+	if p.isAutomationControlling() && automationLegacyInput(msg.Type) {
+		return
+	}
 	if msg.Type == "history_wallpaper_request" {
 		if host.Authorized(c) && e.services.Wallpaper != nil && p.wallpaperSent.CompareAndSwap(false, true) {
 			go func() {
@@ -1158,6 +1184,7 @@ func (p *Peer) Close() error {
 	if !first {
 		return nil
 	}
+	p.closeAutomation()
 	p.bulk.stop()
 	p.stopClipboardReads()
 	if p.engine.services.VideoSink != nil && p.videoGeneration != 0 {
