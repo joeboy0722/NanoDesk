@@ -1,5 +1,14 @@
 # NanoDesk 驗證記錄
 
+## 2026-12-01 MCP 0.1.1 實機重測通過
+
+- 使用者更新後的端點 initialize 確認為 MCP 0.1.1，24 tools 可探索；由人員在 APP 核准後進行測試。使用者實際點擊遠端顯示區，回報仍維持 AI 控制；API 同時確認 active，這輪操作未再出現心跳逾時誤停。
+- 實際擷取 1920×1080 畫面、移動滑鼠並由唯讀 PowerShell 確認游標位置；AI 右鍵在指定桌面座標開啟選單，截圖確認成功。遠端 Escape 不會觸發本機人員停止。
+- 依使用者明確指示，以滑鼠開啟資源回收筒，確認標題及筒內清單後，Ctrl+A 選取 15 項（163 MB）、Delete 開啟確認視窗、Enter 確認；最後截圖顯示資料夾為空、0 項目。沒有用 Shell 代替這段鍵鼠操作。
+- 透過 powershell_execute 在遠端桌面建立唯一命名的 UTF-8 TXT；powershell_output 回報 153 bytes 與來源 SHA-256。以 MCP download／transfer_status 傳回本機指定驗證目錄，狀態 completed、153/153 bytes；本機讀取內容及 SHA-256 與來源完全一致。沒有使用剪貼簿或 Shell base64 搬運檔案。
+- 最後 release_control 與 get_control_state 均回報 stopped／AI 已釋放控制，已交還人工操作。token、遠端截圖與測試 TXT 均未加入 Git。
+- 本輪完成單螢幕、鍵鼠、Shell 與小檔案下載實機驗證；多螢幕、鎖定桌面、資料夾／大檔續傳，以及人員實體 Esc 的其餘實機情境仍待測試。
+
 ## 2026-12-01 MCP 實機測試與心跳誤停修正
 
 - 在使用者提供的 localhost MCP 端點，經 APP 內的人員核准後，成功探索 24 tools、讀取 1920×1080 螢幕截圖、移動滑鼠、以遠端 Escape 關閉檔案總管右鍵選單，並執行唯讀 PowerShell 查詢。Escape 後仍為 active；沒有點擊、修改遠端檔案或變更設定。token 與截圖未加入 Git。
