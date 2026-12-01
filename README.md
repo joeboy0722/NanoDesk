@@ -11,13 +11,14 @@
 
 原有 `NanoDesk.exe` 不由新建置覆寫。操作與部署分別見 [Web 說明](web/README.md)、[APP 說明](app/README.md)、[伺服器說明](server/README.md)。
 
-最新預發行為 [v0.13.0](https://github.com/joeboy0722/NanoDesk/releases/tag/v0.13.0)，包含雙向剪貼簿、資料夾、擴充鍵、系統匣、登入自啟動及鎖定畫面服務更新。完整內容與驗證限制見 [發行說明](RELEASE-NOTES-v0.13.0.md)。請更新兩端 APP 及被控端服務；本輪不需更新伺服器。
+最新預發行為 [v0.14.0](https://github.com/joeboy0722/NanoDesk/releases/tag/v0.14.0)，新增預設關閉、每遠端分頁獨立的 MCP：24 個工具、人工核准與 Esc 停止、持續 PowerShell，以及手動／MCP 共用的檔案與資料夾續傳。正式 APP 檔名為 `NanoDesk-App.exe`。完整內容與驗證限制見 [發行說明](RELEASE-NOTES-v0.14.0.md)及 [MCP 操作說明](MCP.md)。請更新兩端 APP；使用鎖定畫面服務者也需更新本機服務。本輪沿用 v0.13.0 伺服器。
 
 ## 使用手冊與快速開始
 
 - [App 使用手冊](app/README.md) 包含首次連線、角色、多人／多主機、雙向剪貼簿、檔案傳輸與疑難排解。
 - [伺服器使用手冊](server/README.md) 包含憑證、端點池、多網卡、Port／NAT、容量、熱套用與備份。
 - [Web 使用說明](web/README.md) 適用於獨立的 Web 版本。
+- [MCP 操作說明](MCP.md) 包含 AI 客戶端連線、24 個工具、人工授權、角色限制、Shell 工作與檔案續傳。
 
 1. 開啟 `NanoDesk-Server.exe`，設定 App 可達的 IP／網域、相符的 TLS 憑證及 ID 資料庫。
 2. 啟用「中繼端點池」，設定本機綁定 IP、公布位址、UDP Port 及容量，向下捲動確認預設組及端點啟用，再儲存並啟動。
@@ -25,7 +26,7 @@
 4. 在兩端 App 的設定填入同一個 HTTPS 伺服器網址。自簽憑證需將公開 CA 檔帶到每台 App 電腦並指定本機路徑。
 5. 上線取得十位 ID，輸入對方 ID，使用人工核准或已啟用的角色密碼連線。
 
-App 與伺服器使用協定版本 2，需一起更新。原有 Release 可保留，新測試版本以 pre-release 提供。
+App 與伺服器使用協定版本 2；首次從舊協定升級時須一起更新。v0.14.0 可沿用 v0.13.0 伺服器，MCP 與完整續傳功能需要兩端 APP 同步更新。原有 Release 保留，新測試版本以 pre-release 提供。
 
 原生 App 的影像傳輸會依中繼預留頻寬及接收端丟包回報調整編碼目標；塞車時也會降低畫面產生速度，並等待完整關鍵幀恢復。中繼池容量是程式內的預算，不能保證實體網路的可用頻寬。網路持續壅塞時，畫質與更新率仍可能降低。
 

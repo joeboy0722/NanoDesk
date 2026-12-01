@@ -1,10 +1,10 @@
-# NanoDesk MCP 測試版（0.1.1 心跳修正）
+# NanoDesk v0.14.0 MCP 操作說明
 
 開發前備份：`013aa4b98f56328044ff6cb913db7c0254bac3cd`，標籤 `backup/pre-mcp-plan-20261201`。實作分支：`codex/embedded-mcp`。
 
 ## 開始使用
 
-1. 兩端先從系統匣離開舊 APP，再啟動 `NanoDesk-App-MCP-HeartbeatFix.exe`。測試版沿用原本的裝置身分與設定，不能與同身分的舊 APP 同時開啟。重新啟用 MCP 後，使用新的 URL/token 連線。
+1. 兩端先從系統匣離開舊 APP，再啟動 v0.14.0 的 `NanoDesk-App.exe`。新版沿用原本的裝置身分與設定，不能與同身分的舊 APP 同時開啟。重新啟用 MCP 後，使用新的 URL/token 連線。曾安裝鎖定畫面服務者，請再按「安裝／更新服務」使執行檔雜湊一致。
 2. 由人員連線至被控端並完成授權。在遠端分頁工具列按 **AI**，設定 Port。`0` 表示由 Windows 找空閒 Port。
 3. 按「啟用 MCP」，複製畫面上的 URL 與 Bearer token 到 AI 客戶端。每個遠端分頁有自己的 URL/token；工具沒有遠端選擇參數。
 4. AI 必須先呼叫 `request_control`。人員在 APP 按「允許 AI 控制」後才生效；AI 可用 `get_control_state` 檢查狀態。
@@ -69,4 +69,4 @@ PowerShell 在被控端一般 APP 程序的使用者／提升權限下執行，�
 | MCP 請求 | HTTP body 最多 1 MiB、最多 16 個 HTTP 請求／4 個執行中工具，忙碌時明確拒絕 |
 | 傳輸通道 | 大圖／檔案限量分段，保留既有影像與控制優先；一般輸入、heartbeat、停止使用獨立優先通道 |
 
-已做 SDK HTTP、Win32 邊框／輸入／Esc、實際本機 WebRTC、持續 Shell、雙向資料夾與 checkpoint 重載的自動化測試與 race 檢查。兩台實際電腦、多螢幕、鎖定畫面及所選 AI 客戶端的完整使用驗收仍須另做。本版未推送 Git、發布 release、替換已安裝服務或重啟使用者 APP。
+已做 SDK HTTP、Win32 邊框／輸入／Esc、實際本機 WebRTC、持續 Shell、雙向資料夾與 checkpoint 重載的自動化測試與 race 檢查。MCP 元件版本為 0.1.1，包含心跳誤停修正。雙機實測已確認單螢幕、人工點擊不誤停、鍵鼠、PowerShell 建立 TXT、下載與 SHA-256 比對；多螢幕、鎖定畫面、大檔／資料夾續傳及所選 AI 客戶端的完整驗收仍待完成。完整發布內容見 [v0.14.0 發行說明](RELEASE-NOTES-v0.14.0.md)。

@@ -1,5 +1,11 @@
 # NanoDesk 驗證記錄
 
+## 2026-12-01 v0.14.0 發布建置
+
+- 上一版 GitHub release 為 v0.13.0（Beta Preview），本次遞增為 v0.14.0，沿用說明章節與 LICENSE／App／Server／Web 四個附件格式。主 README、APP 手冊與 MCP 操作說明同步更新，正式 APP 名稱恢復 `NanoDesk-App.exe`。
+- 正式命名重建 APP／Web 成功；APP 為 15,332,864 bytes，SHA-256 與已完成雙機實測的 HeartbeatFix EXE 完全相同。Web 為 7,993,856 bytes，仍通過小於 8,000,000 bytes 限制。Server 沿用 v0.13.0 原檔，SHA-256 不變，沒有重新部署服務。
+- 最後一次程式變更的 automcp／desktop／engine／native race 與 focused vet 已通過，此次僅更新文件／發行資訊；沒有以重跑測試掩蓋既有 GDI 限制。完整雜湊見 `BUILD-SIZES.txt`。
+
 ## 2026-12-01 MCP 0.1.1 實機重測通過
 
 - 使用者更新後的端點 initialize 確認為 MCP 0.1.1，24 tools 可探索；由人員在 APP 核准後進行測試。使用者實際點擊遠端顯示區，回報仍維持 AI 控制；API 同時確認 active，這輪操作未再出現心跳逾時誤停。
