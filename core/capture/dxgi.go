@@ -122,6 +122,10 @@ func (d *DXGICapturer) CaptureFrame(monitorIdx int) (*Frame, error) {
 	if ret == 1 {
 		d.fresh[monitorIdx] = time.Now().UnixMicro()
 	}
+	if d.fresh[monitorIdx] == 0 {
+		// A newly duplicated desktop has no valid pixels until its first frame.
+		return nil, nil
+	}
 	return &Frame{
 		Reused: ret == 0, LastFreshMicro: d.fresh[monitorIdx],
 		Width:     m.Width,

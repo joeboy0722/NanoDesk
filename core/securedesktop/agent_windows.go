@@ -32,22 +32,16 @@ type agentCall struct {
 	done    chan agentResult
 }
 type captureWorker struct {
-	desktop  *winstation.Desktop
-	capturer capture.Capturer
+	epoch     uint64
+	backend   string
+	gdiFailed bool
+	desktop   *winstation.Desktop
+	capturer  capture.Capturer
 }
 
 func newCapture() (capture.Capturer, error) {
-	d := capture.NewDXGICapturer()
-	if err := d.Init(); err == nil {
-		return d, nil
-	}
-	_ = d.Close()
-	g := capture.NewGDICapturer()
-	if err := g.Init(); err != nil {
-		_ = g.Close()
-		return nil, err
-	}
-	return g, nil
+	c, _, err := createDesktopCapture(false, capture.NewDXGICapturer, capture.NewGDICapturer)
+	return c, err
 }
 func (w *captureWorker) close() {
 	if w.capturer != nil {
@@ -64,6 +58,7 @@ func (w *captureWorker) handle(r request) (reply response, pixels []byte) {
 	}
 	if w.desktop == nil || w.desktop.Name != d.Name {
 		w.close()
+		w.gdiFailed = false
 		if err = d.Bind(); err != nil {
 			d.Close()
 			reply.Error = err.Error()
@@ -78,18 +73,26 @@ func (w *captureWorker) handle(r request) (reply response, pixels []byte) {
 	}
 	reply.Desktop = w.desktop.Name
 	if w.capturer == nil {
-		w.capturer, err = newCapture()
+		w.capturer, w.backend, err = createDesktopCapture(w.desktop.Secure() && !w.gdiFailed, capture.NewDXGICapturer, capture.NewGDICapturer)
 		if err != nil {
 			reply.Error = err.Error()
 			return
 		}
+		w.epoch++
 	}
+	reply.Epoch = w.epoch
+	reply.Backend = w.backend
 	if r.Op == "monitors" {
 		reply.Monitors = w.capturer.GetMonitors()
 		return
 	}
+	started := time.Now()
 	frame, err := w.capturer.CaptureFrame(r.Monitor)
+	reply.CaptureUS = time.Since(started).Microseconds()
 	if err != nil {
+		if w.desktop.Secure() && w.backend == "gdi" {
+			w.gdiFailed = true
+		}
 		w.close()
 		reply.Error = "桌面切換中，正在重新取得畫面"
 		return
@@ -99,6 +102,7 @@ func (w *captureWorker) handle(r request) (reply response, pixels []byte) {
 		return
 	}
 	reply.Width, reply.Height, reply.Bytes = frame.Width, frame.Height, len(frame.Data)
+	reply.BlackPermille = blackPermille(frame.Data)
 	reply.Fresh, reply.Timestamp, reply.Reused = frame.LastFreshMicro, frame.Timestamp, frame.Reused
 	if err = validateFrame(reply); err != nil {
 		reply.Error = err.Error()

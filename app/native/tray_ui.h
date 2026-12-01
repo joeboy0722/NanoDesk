@@ -4,11 +4,21 @@ static constexpr UINT trayIconID = 1, trayOpenCommand = 0x5100, trayExitCommand 
 static constexpr UINT_PTR trayRetryTimer = 0x4e44;
 static UINT taskbarCreated = 0;
 static bool trayAdded = false, trayVersion4 = false, trayHidden = false, quitAfterSave = false;
+static bool trayHidePending = false, trayFallbackMinimized = false, trayNoticeShown = false;
+static std::wstring trayPreviousStatus;
+static constexpr auto trayUnavailableMessage = L"系統匣尚未就緒，按 X 將暫時縮小至工作列；可從視窗選單選擇「離開 NanoDesk」。";
 static std::vector<HWND> trayHiddenWindows;
 static HWND trayLastFocus = nullptr;
 using TrayNotify = BOOL(WINAPI *)(DWORD, PNOTIFYICONDATAW);
 static TrayNotify trayNotify = Shell_NotifyIconW;
 static unsigned trayAdds = 0, trayDeletes = 0;
+
+static void clearTrayNotice() {
+    if(!trayNoticeShown) return;
+    wchar_t text[512]={};GetWindowTextW(statusText,text,ARRAYSIZE(text));
+    if(wcscmp(text,trayUnavailableMessage)==0) SetWindowTextW(statusText,trayPreviousStatus.c_str());
+    trayNoticeShown=false;trayPreviousStatus.clear();
+}
 
 static NOTIFYICONDATAW trayData() {
     NOTIFYICONDATAW data = {};
@@ -26,13 +36,16 @@ static NOTIFYICONDATAW trayData() {
 static bool addTrayIcon() {
     if (trayAdded) return true;
     auto data = trayData(); ++trayAdds;
-    if (!trayNotify(NIM_ADD, &data)) {
+    // A shell timeout/recreation can leave an icon present even though our
+    // previous add was reported unsuccessful. Recover it instead of looping.
+    if (!trayNotify(NIM_ADD, &data) && !trayNotify(NIM_MODIFY, &data)) {
         SetTimer(mainWindow, trayRetryTimer, 2000, nullptr);
         return false;
     }
     trayAdded = true; data.uVersion = NOTIFYICON_VERSION_4;
     trayVersion4 = trayNotify(NIM_SETVERSION, &data) != FALSE;
     KillTimer(mainWindow, trayRetryTimer);
+    clearTrayNotice();
     return true;
 }
 static void removeTrayIcon() {
@@ -55,6 +68,8 @@ static BOOL CALLBACK collectTrayWindows(HWND h, LPARAM) {
 }
 static void openFromTray(bool activate = true) {
     if (!mainWindow || !IsWindow(mainWindow)) return;
+    // Clear intent before ShowWindow sends synchronous restore/size messages.
+    trayHidePending = trayFallbackMinimized = false;
     ShowWindow(mainWindow, activate ? (IsIconic(mainWindow) ? SW_RESTORE : SW_SHOW) : SW_SHOWNA);
     for (HWND h : trayHiddenWindows) {
         DWORD process = 0; GetWindowThreadProcessId(h, &process);
@@ -70,20 +85,31 @@ static void openFromTray(bool activate = true) {
     syncInput();
 }
 static void hideToTray() {
-    // A failed shell registration must never leave an unreachable background APP.
-    if (!addTrayIcon()) {
-        openFromTray();
-        SetWindowTextW(statusText, L"系統匣暫時無法使用，視窗保持開啟；可從視窗選單選擇「離開 NanoDesk」。");
-        return;
-    }
+    trayHidePending = true;
     if (!trayHidden) {
         trayLastFocus = GetFocus(); trayHiddenWindows.clear();
         EnumThreadWindows(GetCurrentThreadId(), collectTrayWindows, 0);
         ReleaseCapture();
         for (HWND h : trayHiddenWindows) ShowWindow(h, SW_HIDE);
-        ShowWindow(mainWindow, SW_HIDE); trayHidden = true;
+        trayHidden = true;
+    }
+    if(addTrayIcon()) {
+        trayHidePending = trayFallbackMinimized = false;
+        ShowWindow(mainWindow,SW_HIDE);
+    } else {
+        if(!trayNoticeShown) {
+            wchar_t text[512]={};GetWindowTextW(statusText,text,ARRAYSIZE(text));
+            trayPreviousStatus=text;trayNoticeShown=true;
+        }
+        SetWindowTextW(statusText,trayUnavailableMessage);
+        trayFallbackMinimized=true;
+        // Retain a reachable taskbar button while Explorer is unavailable.
+        ShowWindow(mainWindow,SW_SHOWMINNOACTIVE);
     }
     syncInput();
+}
+static void retryTrayIcon() {
+    if(addTrayIcon() && trayHidePending) hideToTray();
 }
 static HMENU makeTrayMenu() {
     HMENU menu = CreatePopupMenu();
@@ -142,7 +168,11 @@ static void initTray() {
 // messages, visibility, settings-save and shutdown paths.
 static BOOL WINAPI successfulTrayNotify(DWORD, PNOTIFYICONDATAW) { return TRUE; }
 static BOOL WINAPI failedTrayNotify(DWORD, PNOTIFYICONDATAW) { return FALSE; }
+static BOOL WINAPI duplicateTrayNotify(DWORD operation,PNOTIFYICONDATAW) {return operation!=NIM_ADD;}
 extern "C" int ND_TestTray(int op) {
+    if(op==9) trayNotify=successfulTrayNotify;
+    if(op==10) trayNotify=failedTrayNotify;
+    if(op==11) {removeTrayIcon();trayNotify=duplicateTrayNotify;addTrayIcon();}
     if (op >= 0 && op <= 2) {
         removeTrayIcon();
         trayNotify = op == 1 ? successfulTrayNotify : op == 2 ? failedTrayNotify : Shell_NotifyIconW;
@@ -160,5 +190,6 @@ extern "C" int ND_TestTray(int op) {
         DestroyMenu(menu); return valid;
     }
     return (trayAdded ? 1 : 0) | (trayHidden ? 2 : 0) | (trayVersion4 ? 4 : 0) |
-           (IsWindow(mainWindow) ? 8 : 0) | (running ? 16 : 0) | (quitAfterSave ? 32 : 0);
+           (IsWindow(mainWindow) ? 8 : 0) | (running ? 16 : 0) | (quitAfterSave ? 32 : 0) |
+           (trayFallbackMinimized ? 64 : 0) | (trayHidePending ? 128 : 0);
 }

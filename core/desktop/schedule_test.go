@@ -2,9 +2,60 @@ package desktop
 
 import (
 	"kvm/core/auth"
+	"kvm/core/capture"
 	"testing"
 	"time"
 )
+
+type epochVideoCapture struct {
+	noiseVideoCapture
+	count int
+}
+
+func (c *epochVideoCapture) CaptureFrame(m int) (*capture.Frame, error) {
+	f, err := c.noiseVideoCapture.CaptureFrame(m)
+	if f != nil {
+		f.SourceEpoch = uint64(c.count/2 + 1)
+		c.count++
+	}
+	return f, err
+}
+
+type epochVideoEncoder struct{ key bool }
+
+func (e *epochVideoEncoder) Encode([]byte) ([]byte, bool, error) {
+	key := e.key
+	e.key = false
+	return []byte{1, 2, 3}, key, nil
+}
+func (e *epochVideoEncoder) RequestKeyframe() { e.key = true }
+func (*epochVideoEncoder) Close()             {}
+
+func TestProducerDesktopEpochForcesImmediateKeyframe(t *testing.T) {
+	h := testHub(t)
+	h.done = make(chan struct{})
+	c := &epochVideoCapture{noiseVideoCapture: noiseVideoCapture{pixels: make([]byte, 640*480*4), random: 42}}
+	h.capEngine = c
+	h.monitors = c.GetMonitors()
+	h.encoder = &epochVideoEncoder{}
+	h.videoBitrateKbps = 3500
+	h.lastKeyRequest = time.Now()
+	viewer := testClient(t, h, auth.RoleAdmin)
+	viewer.conn = videoBudgetTransport{kbps: 3500}
+	finished := make(chan struct{})
+	go func() { defer close(finished); h.startStreamingLoop() }()
+	defer func() { close(h.done); <-finished }()
+	for i := 0; i < 6; i++ {
+		select {
+		case packet := <-viewer.sendChan:
+			if (packet[0] == 1) != (i%2 == 0) {
+				t.Fatalf("frame %d key=%v; new desktop must start with IDR", i, packet[0] == 1)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("stream stalled")
+		}
+	}
+}
 
 func TestProductionDeadlineControlledTime(t *testing.T) {
 	start := time.Unix(100, 0)

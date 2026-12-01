@@ -143,6 +143,8 @@ func Laser(sid, id, name, color string, x, y float64) {
 
 func testDecoderCreate() unsafe.Pointer { return C.ND_TestDecoderCreate() }
 func testDecoderClose(p unsafe.Pointer) { C.ND_TestDecoderClose(p) }
+func testDecoderBackpressure() int      { return int(C.ND_TestDecoderBackpressure()) }
+
 func testDecoderFeed(p unsafe.Pointer, b []byte) (int, int, int) {
 	var w, h C.int
 	r := C.ND_TestDecoderFeed(p, (*C.uchar)(unsafe.Pointer(&b[0])), C.int(len(b)), &w, &h)

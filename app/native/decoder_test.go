@@ -7,6 +7,12 @@ import (
 	"testing"
 )
 
+func TestNativeDecoderBackpressure(t *testing.T) {
+	if stage := testDecoderBackpressure(); stage != 0 {
+		t.Fatalf("decoder dropped input or failed bounded retry: stage %d", stage)
+	}
+}
+
 func TestNativeMotionBudgetsRoundTrip(t *testing.T) {
 	for _, tt := range []struct{ width, height, kbps int }{
 		{1920, 1080, 8000}, {2560, 1440, 12000},

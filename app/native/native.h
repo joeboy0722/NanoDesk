@@ -61,6 +61,7 @@ unsigned long long ND_TestPresentCount(const char*);
 void ND_TestDecoderTrace(void*, unsigned long long);
 void *ND_TestDecoderCreate(void);
 int ND_TestDecoderFeed(void *, const unsigned char *, int, int *, int *);
+int ND_TestDecoderBackpressure();
 void ND_TestDecoderClose(void *);
 void ND_DecoderReset(void *);
 void ND_SourceState(const char*,int);

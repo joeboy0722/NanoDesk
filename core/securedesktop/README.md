@@ -39,6 +39,16 @@ desktop transitions, physical input, connection loss and graceful shutdown. The
 physical-input hook thread follows the input desktop too. Capture and input use
 separate pipes so waiting for a frame does not serialize keyboard input.
 
+On secure desktops the agent prefers GDI capture, falling back to DXGI if
+initialization fails. If GDI capture itself fails, the agent remembers that
+failure for the current desktop and tries DXGI on reconstruction; a desktop
+transition resets that preference. Ordinary desktops retain DXGI first.
+GDI drawing is flushed on the capture OS thread before its DIB memory is read.
+Backend changes start a new source epoch and request a complete H.264 frame.
+The metadata-only desktop probe also reports the backend, capture duration and
+a coarse proportion of black pixels. Stream tracing records these measurements
+as `capture.broker.gdi` / `capture.broker.dxgi`, without saving pixels.
+
 For Ctrl+Alt+Del, the service calls Windows `SimulateSAS` only when the existing
 `SoftwareSASGeneration` policy explicitly permits services. The installer does
 not enable or weaken that policy. Environments requiring SAS before sign-in

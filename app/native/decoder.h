@@ -36,6 +36,7 @@ struct Decoder {
     bool init();
     bool outputType();
     int feed(const unsigned char *, int);
+    int drainOutput();
     void paint(HDC, int, int);
     void present();
     void reset();

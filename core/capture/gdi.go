@@ -2,6 +2,7 @@ package capture
 
 import (
 	"fmt"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -22,12 +23,14 @@ var (
 	procCreateDIBSection   = gdi32.NewProc("CreateDIBSection")
 	procSelectObject       = gdi32.NewProc("SelectObject")
 	procBitBlt             = gdi32.NewProc("BitBlt")
+	procGdiFlush           = gdi32.NewProc("GdiFlush")
 	procDeleteDC           = gdi32.NewProc("DeleteDC")
 	procDeleteObject       = gdi32.NewProc("DeleteObject")
 )
 
 const (
 	gdiSRCCOPY        = 0x00CC0020
+	gdiCAPTUREBLT     = 0x40000000
 	gdiBI_RGB         = 0
 	gdiDIB_RGB_COLORS = 0
 )
@@ -67,7 +70,7 @@ type gdiMonitorContext struct {
 	buf       []byte
 }
 
-// GDICapturer 實作 Capturer 介面的常駐 DIBSection GDI 擷取引擎 (高效且絕對無黑屏)
+// GDICapturer uses a persistent DIBSection for desktop capture.
 type GDICapturer struct {
 	mu          sync.Mutex
 	monitors    []Monitor
@@ -198,6 +201,8 @@ func (g *GDICapturer) GetMonitors() []Monitor {
 func (g *GDICapturer) CaptureFrame(monitorIdx int) (*Frame, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 
 	if !g.initialized {
 		return nil, fmt.Errorf("GDI 擷取器尚未初始化")
@@ -217,18 +222,9 @@ func (g *GDICapturer) CaptureFrame(monitorIdx int) (*Frame, error) {
 	}
 	defer procReleaseDC.Call(0, screenDC)
 
-	// 極速 BitBlt 像素直取至 DIBSection 記憶體
-	ret, _, errBlt := procBitBlt.Call(
-		ctx.memDC, 0, 0,
-		uintptr(m.Width), uintptr(m.Height),
-		screenDC,
-		uintptr(uint32(m.X)), uintptr(uint32(m.Y)),
-		gdiSRCCOPY,
-	)
-	if ret == 0 {
-		return nil, fmt.Errorf("GDI BitBlt 失敗: %v", errBlt)
+	if err := copyGDIBits(ctx, screenDC); err != nil {
+		return nil, err
 	}
-
 	return &Frame{
 		Width:          m.Width,
 		Height:         m.Height,
@@ -237,6 +233,28 @@ func (g *GDICapturer) CaptureFrame(monitorIdx int) (*Frame, error) {
 		Timestamp:      time.Now().UnixMicro(),
 		LastFreshMicro: time.Now().UnixMicro(),
 	}, nil
+}
+
+// Caller holds the OS thread until both BitBlt and GdiFlush finish.
+func copyGDIBits(ctx *gdiMonitorContext, screenDC uintptr) error {
+	m := ctx.m
+	// 極速 BitBlt 像素直取至 DIBSection 記憶體
+	ret, _, errBlt := procBitBlt.Call(
+		ctx.memDC, 0, 0,
+		uintptr(m.Width), uintptr(m.Height),
+		screenDC,
+		uintptr(uint32(m.X)), uintptr(uint32(m.Y)),
+		gdiSRCCOPY|gdiCAPTUREBLT,
+	)
+	if ret == 0 {
+		return fmt.Errorf("GDI BitBlt 失敗: %v", errBlt)
+	}
+	// BitBlt can be batched. Finish all GDI writes on this thread before
+	// passing the DIB's memory to the CPU encoder or the broker pipe.
+	if ok, _, flushErr := procGdiFlush.Call(); ok == 0 {
+		return fmt.Errorf("GDI 畫面同步失敗: %v", flushErr)
+	}
+	return nil
 }
 
 func (g *GDICapturer) Close() error {

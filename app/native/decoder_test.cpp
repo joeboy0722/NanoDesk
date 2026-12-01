@@ -1,5 +1,28 @@
 #include "decoder.h"
 #include "native.h"
+#include "decoder_input.h"
+extern "C" int ND_TestDecoderBackpressure() {
+    // Model an MFT that retains an earlier output and refuses this sample.
+    int calls=0, drains=0, output=0;
+    bool ready=false;
+    HRESULT hr=submitDecoderInput([&]() -> HRESULT {
+        ++calls;
+        return ready ? S_OK : MF_E_NOTACCEPTING;
+    }, [&] { ++drains; ready=true; return 1; }, output);
+    if (hr!=S_OK || calls!=2 || drains!=1 || output!=1) return 1;
+    calls=0; drains=0; output=0;
+    hr=submitDecoderInput([&]() -> HRESULT {++calls;return MF_E_NOTACCEPTING;},
+        [&] {++drains;return 0;},output);
+    if (hr!=MF_E_NOTACCEPTING || calls!=2 || drains!=1) return 2;
+    calls=0;
+    hr=submitDecoderInput([&]() -> HRESULT {++calls;return MF_E_NOTACCEPTING;},
+        [] {return -1;},output);
+    if (SUCCEEDED(hr) || calls!=1) return 3;
+    calls=0;drains=0;
+    hr=submitDecoderInput([&]() -> HRESULT {++calls;return S_OK;},
+        [&] {++drains;return 0;},output);
+    return (hr==S_OK && calls==1 && drains==0) ? 0 : 4;
+}
 extern "C" void *ND_TestDecoderCreate() {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(MFStartup(MF_VERSION)))

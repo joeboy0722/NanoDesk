@@ -555,7 +555,7 @@ static HWND hostOf(Remote *r) { return r->detached ? r->detached : mainWindow; }
 
 static bool canvasFocused(Remote *r) {
     return r->hwnd && r->authenticated && !r->ended && IsWindowVisible(r->canvas) &&
-           inputForeground() == hostOf(r) && GetFocus() == r->canvas;
+           !IsIconic(hostOf(r)) && inputForeground() == hostOf(r) && GetFocus() == r->canvas;
 }
 
 // HID/vendor drivers can deliver commands without keyboard events.
@@ -1848,7 +1848,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if(forwardAppCommand(msg,l)) return TRUE;
     if (taskbarCreated && msg == taskbarCreated) {
         trayAdded = trayVersion4 = false;
-        if (!addTrayIcon() && trayHidden) openFromTray(false);
+        if(trayHidden) hideToTray(); else retryTrayIcon();
         return 0;
     }
  if(msg==WM_APP+90){adoptSnapshots();return 0;}
@@ -1857,7 +1857,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     switch (msg) {
     case trayCallback: trayEvent(w,l); return 0;
     case WM_TIMER:
-        if (w == trayRetryTimer) { addTrayIcon(); return 0; }
+        if (w == trayRetryTimer) { retryTrayIcon(); return 0; }
         break;
     case WM_SYSCOMMAND:
         if (w == trayExitCommand) { requestAppExit(); return 0; }
@@ -1873,6 +1873,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         ((MINMAXINFO *)l)->ptMinTrackSize = {S(680), S(630)};
         return 0;
     case WM_SIZE:
+        if(w!=SIZE_MINIMIZED && trayFallbackMinimized) openFromTray(false);
         if (tabs)
             layoutHost(h, selectedPage == 2 ? selectedRemote : nullptr);
         return 0;

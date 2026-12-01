@@ -7,6 +7,7 @@ import (
 	"kvm/core/desktop"
 	"kvm/core/encoder"
 	"kvm/core/input"
+	"kvm/core/streamtrace"
 	"kvm/core/winstation"
 	"os"
 	"sync"
@@ -134,7 +135,8 @@ func (c *captureProxy) CaptureFrame(index int) (*capture.Frame, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &capture.Frame{Width: r.Width, Height: r.Height, Data: pixels, Pitch: r.Width * 4, Timestamp: r.Timestamp, LastFreshMicro: r.Fresh, Reused: r.Reused}, nil
+	streamtrace.Emit(streamtrace.Event{Stage: "capture.broker." + r.Backend, Generation: r.Epoch, DurationUS: r.CaptureUS, Value: int64(r.BlackPermille)})
+	return &capture.Frame{SourceEpoch: r.Epoch, Width: r.Width, Height: r.Height, Data: pixels, Pitch: r.Width * 4, Timestamp: r.Timestamp, LastFreshMicro: r.Fresh, Reused: r.Reused}, nil
 }
 func (c *captureProxy) Close() error {
 	d := c.d

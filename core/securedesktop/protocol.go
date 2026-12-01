@@ -31,6 +31,10 @@ type request struct {
 	Text                   string `json:"text,omitempty"`
 }
 type response struct {
+	Backend              string `json:"backend,omitempty"`
+	CaptureUS            int64  `json:"capture_us,omitempty"`
+	BlackPermille        int    `json:"black_permille,omitempty"`
+	Epoch                uint64
 	Physical             int64
 	Overridden           bool
 	Version              int               `json:"v"`

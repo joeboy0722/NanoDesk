@@ -139,11 +139,57 @@ func TestWorkspaceWindows(t *testing.T) {
 	if call("IsWindowVisible", main) == 0 {
 		t.Fatal("tray Open command did not restore the APP")
 	}
+	MainText(1, "tray-regression-online")
 	testTray(2)
 	message(main, 0x10, 0, 0)
-	if call("IsWindowVisible", main) == 0 || testTray(3)&2 != 0 {
-		t.Fatal("failed tray registration stranded an invisible APP")
+	if call("IsWindowVisible", main) == 0 || call("IsIconic", main) == 0 || testTray(3)&(64|128) != (64|128) {
+		t.Fatal("failed tray registration did not minimize to a reachable taskbar button")
 	}
+	testTray(9) // Explorer becomes ready without resetting pending hide state.
+	message(main, 0x113, 0x4e44, 0)
+	if call("IsWindowVisible", main) != 0 || testTray(3)&(1|2|64|128) != (1|2) {
+		t.Fatal("successful tray retry did not finish hiding")
+	}
+	statusLabel, _ := syscall.UTF16PtrFromString("tray-regression-online")
+	if call("FindWindowExW", main, 0, 0, uintptr(unsafe.Pointer(statusLabel))) == 0 {
+		t.Fatal("tray recovery left the unavailable notice visible")
+	}
+	message(main, 0x111, 0x5100, 0)
+	testTray(2)
+	MainText(5, "") // The startup path must use the same recoverable fallback.
+	if call("IsIconic", main) == 0 {
+		t.Fatal("autostart tray failure kept a full window open")
+	}
+	MainText(1, "tray-regression-new-status")
+	call("ShowWindow", main, 9) // A user explicitly restores the taskbar window.
+	if testTray(3)&(2|64|128) != 0 {
+		t.Fatal("manual restore did not cancel pending automatic hide")
+	}
+	testTray(9)
+	message(main, 0x113, 0x4e44, 0)
+	if call("IsWindowVisible", main) == 0 || call("IsIconic", main) != 0 {
+		t.Fatal("tray retry hid a manually restored window")
+	}
+	newStatus, _ := syscall.UTF16PtrFromString("tray-regression-new-status")
+	if call("FindWindowExW", main, 0, 0, uintptr(unsafe.Pointer(newStatus))) == 0 {
+		t.Fatal("tray recovery overwrote a newer connection status")
+	}
+	testTray(11)
+	if testTray(3)&1 == 0 {
+		t.Fatal("existing shell icon could not recover through modify")
+	}
+	message(main, 0x10, 0, 0)
+	testTray(10)
+	message(main, uintptr(testTray(7)), 0, 0)
+	if call("IsWindowVisible", main) == 0 || call("IsIconic", main) == 0 {
+		t.Fatal("Explorer restart stranded the hidden APP")
+	}
+	testTray(9)
+	message(main, 0x113, 0x4e44, 0)
+	if call("IsWindowVisible", main) != 0 {
+		t.Fatal("Explorer restart retry did not restore hidden state")
+	}
+	message(main, 0x111, 0x5100, 0)
 	testTray(1)
 	bar := classWindow(main, "SysTabControl32")
 	checkCount(bar, 1)

@@ -1,5 +1,6 @@
 #include "../../core/streamtrace/native.h"
 #include "decoder.h"
+#include "decoder_input.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -125,25 +126,43 @@ int Decoder::feed(const unsigned char *data, int length) {
         return -1;
     }
     BYTE *bytes = nullptr;
+    int pendingOutput = 0;
     HRESULT hr = buffer->Lock(&bytes, nullptr, nullptr);
     if (SUCCEEDED(hr)) {
         memcpy(bytes, data, length);
         buffer->Unlock();
         buffer->SetCurrentLength(length);
         sample->AddBuffer(buffer);
-        {traceTimes[tick]={traceInputFrame,key};while(traceTimes.size()>128)traceTimes.erase(traceTimes.begin());}
  sample->SetSampleTime(tick);
-        tick += 333333;
         sample->SetSampleDuration(333333);
-        hr = transform->ProcessInput(0, sample, 0);
+        hr = submitDecoderInput(
+            [&] { return transform->ProcessInput(0, sample, 0); },
+            [&] { return drainOutput(); }, pendingOutput);
+        if (SUCCEEDED(hr)) {
+            traceTimes[tick]={traceInputFrame,key};
+            while(traceTimes.size()>128)traceTimes.erase(traceTimes.begin());
+            tick += 333333;
+        }
     }
     release(buffer);
     release(sample);
-    if (FAILED(hr) && hr != MF_E_NOTACCEPTING) {
+    if (FAILED(hr)) {
         reset();
         return -1;
     }
+    int result = drainOutput();
+    if (result < 0) {
+        reset();
+        return -1;
+    }
+    result = std::max(result, pendingOutput);
+    if (result && hwnd && IsWindowVisible(hwnd))
+        InvalidateRect(hwnd, nullptr, FALSE);
+    return result;
+}
+int Decoder::drainOutput() {
     int result = 0;
+    HRESULT hr;
     for (int attempt = 0; attempt < 8; attempt++) {
         MFT_OUTPUT_STREAM_INFO info = {};
         if (FAILED(transform->GetOutputStreamInfo(0, &info)))
@@ -227,11 +246,6 @@ int Decoder::feed(const unsigned char *data, int length) {
         if (out.pSample && out.pSample != allocated)
             out.pSample->Release();
         release(allocated);
-    }
-    if (result && hwnd && IsWindowVisible(hwnd)) {
-        // Present only from WM_PAINT, once per redraw. Do not race GDI
-        // canvas painting with an immediate second presentation here.
-        InvalidateRect(hwnd, nullptr, FALSE);
     }
     return result;
 }

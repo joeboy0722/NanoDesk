@@ -725,6 +725,7 @@ func (h *StreamHub) startStreamingLoop() {
 	var budgetStarted time.Time
 	var sourceStateAt time.Time
 	var sourceReused bool
+	var sourceEpoch uint64
 
 	for {
 		select {
@@ -819,6 +820,12 @@ func (h *StreamHub) startStreamingLoop() {
 			h.broadcastSourceState(frame.Reused, frame.LastFreshMicro)
 		}
 		// 2. H.264 即時編碼
+		if frame.SourceEpoch != sourceEpoch {
+			sourceEpoch = frame.SourceEpoch
+			// The first frame of a different desktop must replace all references,
+			// even when its dimensions are unchanged and no capture error occurred.
+			enc.RequestKeyframe()
+		}
 
 		if h.takeKeyframeRequest(time.Now()) {
 			enc.RequestKeyframe()

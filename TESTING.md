@@ -1,5 +1,37 @@
 # NanoDesk 驗證記錄
 
+## 2026-12-01 安全桌面擷取相容路徑
+
+- 使用者確認只有鎖定／登入畫面異常，一般桌面正常；前次解碼恢復修正後仍出現 NanoDesk 黑底。安全桌面改為 GDI 優先、初始化失敗後試 DXGI；GDI 擷取失敗則在目前桌面記住並優先改試 DXGI，切換桌面後清除。一般桌面保留 DXGI 優先，不依黑色比例臆測或遮蔽合法的黑畫面。
+- GDI 的 BitBlt 與 GdiFlush 綁在同一 OS thread，完成後才提供 DIB 像素給編碼／pipe。新增真實離屏 DIB 回歸，256 張交替圖樣每次立即讀回全部像素；不讀取或修改使用者桌面。另測兩種桌面的初始化順序、失敗資源釋放／備援及黑色比例診斷。
+- 本機 broker probe 與可選串流追蹤增加擷取 backend、耗時與稀疏黑色比例，只記錄統計、不保存螢幕影像。這些資料用於後續分辨來源畫面已黑與傳送／解碼錯誤；不宣稱已在遠端安裝驗證此擷取修正。
+- 最終 native／engine／desktop／securedesktop race 回歸及 focused vet 通過；離屏 GDI 同步回歸通過。capture 套件整體仍因既有 TestGDIRepeatedInitReleasesHandles 的 Access is denied 失敗，沒有略過或放寬。APP／Web 已重建，大小與雜湊見 BUILD-SIZES.txt；未自行替換已安裝服務或重啟使用者 APP。
+
+## 2026-12-01 中繼卡頓實測與雙遠端對照
+
+- 對使用者指定測試目標執行 35 秒只接收影像的診斷，使用明確指定的既有加密狀態與已儲存連線密碼，密碼只在記憶體中使用。沒有送出鍵盤、滑鼠或剪貼簿，也沒有變更既有設定／身分。測試使用另一個臨時診斷觀看連線，因此不是單一觀看者的基準。
+- 實際路徑確認為 NanoDesk UDP 中繼。35 秒收到並解碼 718 幀，解碼錯誤 0，最終 RTP lost 0；有 6 次暫時 sequence gap、10 次 late recovery，沒有 assembly drop。Go 接收／解碼迴圈的最大幀間隔約 470ms，不能以整體測試 PASS 宣告順暢。
+- 去除起始 2 秒後的 30 秒視窗為 20.9FPS，解碼輸出間隔 P50 33.764ms、P95 66.323ms、P99 469.739ms、最大 477.875ms；17 次超過 250ms。約 212KB 的大影格接收組幀約 420–435ms，觀看端 queue_age 最大 8.377ms、decode.feed 最大 51.961ms。缺少同一時段主機／伺服器量測，尚不能把停頓精確歸因於伺服器 CPU、鏈路或來源傳送節流。
+- 使用者補充 Google／NanoDesk 同時連著時，正在操作的那套更卡；中斷 Google 後先回報稍有改善、仍間歇卡頓，隨後回報順暢。這是並行遠端影響的證據，但沒有把它宣告為全部黑底／卡頓的唯一原因。未修改、重建或部署 Server。
+- 詳細數據保留在本機忽略目錄 `nanodesk-diagnostics/lock-relay-check/`；伺服器及線上 release 不變。
+
+## 2026-12-01 鎖定桌面黑塊與串流恢復
+
+- 修正原生 MF 解碼器收到 MF_E_NOTACCEPTING 時直接釋放並略過輸入影格的問題：保留同一 sample，先取出待處理輸出，再重送一次；仍失敗則回報解碼失敗，沿用 IDR 恢復，避免繼續使用不完整參考鏈。時間戳只在成功接受後登記。
+- 新增忙碌後成功、持續忙碌的有界重試、輸出失敗及正常接收的回歸；原生 1080p／1440p H.264 動態 round-trip、解析度切換及既有 video sink／組幀恢復測試通過。
+- 服務擷取 worker 重建擷取器時遞增來源世代，經原有 pipe 傳回 host；新世代第一幀立即要求 IDR，不受一般遺失恢復節流影響。新增 producer 回歸，連續同尺寸世代切換必須產生 IDR，世代內不額外要求。
+- DXGI 尚未取得第一張有效畫面時回傳未就緒，不將零初始化緩衝編碼；GDI BitBlt 加入 CAPTUREBLT，包含分層視窗。
+- native／engine／desktop／securedesktop race 測試及 app／native／engine／desktop／securedesktop focused vet 通過。capture 套件既有 TestGDIRepeatedInitReleasesHandles 在此環境仍失敗，本次為 Access is denied，未略過或放寬測試。尚未以遠端 6652401542 的鎖定畫面驗證黑塊消失，沒有把程式缺陷直接宣告為使用者黑框的唯一原因。
+- 本機 APP／Web 建置供測試；未修改或部署 Server，也未更新線上 release。使用者需更新觀看端 APP、被控端 APP，並從新版被控端 APP 執行「安裝／更新服務」，才能完整套用來源世代與擷取修正。
+
+## 2026-12-01 自啟動系統匣未就緒時的關閉行為
+
+- 修正系統匣建立失敗時，按 X／自啟動隱藏反而將完整視窗重新打開的處理；改為保留可還原的工作列最小化視窗並持續重試，圖示成功後完成原本的隱藏要求。使用者主動還原時取消待隱藏狀態，避免稍後突然消失；保留原先隱藏的獨立遠端視窗。
+- Explorer 重建後若暫時不能加入圖示，使用相同可還原的最小化流程。NIM_ADD 失敗時嘗試 NIM_MODIFY 復原可能已存在的圖示。圖示恢復後清除過期提示，但不覆蓋較新的連線狀態。工作列最小化時不攔截遠端輸入。
+- 原生 TestWorkspaceWindows 新增自啟動失敗、X 最小化、重試成功接續隱藏、手動還原取消隱藏、Explorer 重建失敗／恢復、既有圖示復原及提示清除測試；沿用明確離開、連線確認、未儲存設定與圖示清理測試。使用真實視窗訊息及可替換 shell 回傳值，不宣稱已實際重新開機或重啟使用者 Explorer。
+- `NANODESK_TEST_WORKSPACE_GUI=1` 的 TestWorkspaceWindows race 回歸通過（3.775 秒），app／native vet 及 diff check 通過。
+- 只重建 APP 並更新 BUILD-SIZES.txt；自啟動仍使用已安裝於 Program Files 的 APP，需從新版 APP 執行「安裝／更新服務」以更新該副本。未修改排程、伺服器或線上 release。
+
 ## 2026-11-29 雙向剪貼簿覆蓋與資料夾回歸
 
 - 在私有 Windows 剪貼簿實際重現 WriteBatch 回傳版本早於 CloseClipboard 產生的最終版本，會令自己的同步寫入被誤判成本機變更。已改為關閉後讀取版本並確認 owner，再標記為遠端來源；回歸確認回傳值與最終版本一致，舊封包不能取代後續本機新複製。檔案 OLE 發布也回傳其已提交版本，避免呼叫者稍後讀到另一筆複製的版本並錯配內容。

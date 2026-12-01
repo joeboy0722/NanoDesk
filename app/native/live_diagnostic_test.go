@@ -3,6 +3,7 @@ package native
 import (
 	"encoding/json"
 	"kvm/app/engine"
+	"kvm/core/appprofile"
 	"kvm/core/capture"
 	"kvm/core/identity"
 	"kvm/core/streamtrace"
@@ -17,6 +18,42 @@ import (
 // Explicitly opt-in: receives video in memory, sends no input or clipboard.
 func TestLiveVideoDiagnostic(t *testing.T) {
 	server, target, password := os.Getenv("NANODESK_DIAG_SERVER"), os.Getenv("NANODESK_DIAG_TARGET"), os.Getenv("NANODESK_DIAG_PASSWORD")
+	var saved *identity.State
+	if path := os.Getenv("NANODESK_DIAG_SAVED_STATE"); path != "" {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal("diagnostic state unavailable")
+		}
+		var err error
+		saved, err = identity.LoadPath(path)
+		if err != nil {
+			t.Fatal("cannot read diagnostic state")
+		}
+		if profilePath := os.Getenv("NANODESK_DIAG_PROFILE"); profilePath != "" {
+			profile, err := appprofile.Read(profilePath)
+			if err != nil {
+				t.Fatal("diagnostic profile unavailable")
+			}
+			if profile != nil {
+				if err := saved.ApplyProfile(*profile); err != nil {
+					t.Fatal("diagnostic profile invalid")
+				}
+			}
+		}
+		if server == "" {
+			server = saved.Settings.Server
+		}
+		if password == "" {
+			for _, c := range saved.SavedComputers(server) {
+				if c.ID == target {
+					password = c.Password
+					break
+				}
+			}
+		}
+		if password == "" {
+			t.Fatal("no saved credential for diagnostic target")
+		}
+	}
 	if server == "" || target == "" || password == "" {
 		t.Skip("live diagnostic is opt-in")
 	}
@@ -41,6 +78,10 @@ func TestLiveVideoDiagnostic(t *testing.T) {
 		t.Fatal(err)
 	}
 	state.Settings.Server = server
+	if saved != nil {
+		state.Settings.CAFile = saved.Settings.CAFile
+		state.Settings.EmbeddedCA = saved.Settings.EmbeddedCA
+	}
 	if configPath := os.Getenv("NANODESK_DIAG_CONFIG"); configPath != "" {
 		existing, loadErr := identity.LoadPath(configPath)
 		if loadErr != nil {

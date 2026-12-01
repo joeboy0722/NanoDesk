@@ -14,6 +14,7 @@ type Monitor struct {
 
 // Frame 捕獲到的單一畫面訊框
 type Frame struct {
+	SourceEpoch    uint64 // changes when the capture desktop/device is recreated
 	Reused         bool
 	LastFreshMicro int64
 	Width          int    // 訊框寬度
