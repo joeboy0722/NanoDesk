@@ -11,7 +11,7 @@
 
 原有 `NanoDesk.exe` 不由新建置覆寫。操作與部署分別見 [Web 說明](web/README.md)、[APP 說明](app/README.md)、[伺服器說明](server/README.md)。
 
-最新預發行為 [v0.14.0](https://github.com/joeboy0722/NanoDesk/releases/tag/v0.14.0)，新增預設關閉、每遠端分頁獨立的 MCP：24 個工具、人工核准與 Esc 停止、持續 PowerShell，以及手動／MCP 共用的檔案與資料夾續傳。正式 APP 檔名為 `NanoDesk-App.exe`。完整內容與驗證限制見 [發行說明](RELEASE-NOTES-v0.14.0.md)及 [MCP 操作說明](MCP.md)。請更新兩端 APP；使用鎖定畫面服務者也需更新本機服務。本輪沿用 v0.13.0 伺服器。
+最新預發行為 [v0.15.0](https://github.com/joeboy0722/NanoDesk/releases/tag/v0.15.0)，將原生 APP 傳輸層切換為輕量端對端加密 `ndlink`（移除 `pion/webrtc/v4` 生態系）、純標準庫 MCP 實作與全專案二進位瘦身，`NanoDesk-App.exe` 由 15.33 MB 縮減至 **8.87 MB（8,871,424 bytes）**。完整內容與驗證限制見 [發行說明](RELEASE-NOTES-v0.15.0.md)及 [MCP 操作說明](MCP.md)。請兩端 APP 同步更新至 v0.15.0；使用鎖定畫面服務者也需更新本機服務。協調與中繼協定維持相容。
 
 ## 使用手冊與快速開始
 

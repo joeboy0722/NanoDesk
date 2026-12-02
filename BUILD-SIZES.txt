@@ -1,4 +1,4 @@
-﻿NanoDesk release builds; sizes are bytes; APP target is 8,000,000 bytes.
+﻿NanoDesk v0.15.0 (Beta Preview); sizes are bytes; APP target is 8,000,000 bytes.
 
 NanoDesk-Web.exe: 7952896 bytes; SHA256 DD4D4F20910AE88F15FB949091DA7D37D4FD665588DC8812EE00DFBFF21C9954
 NanoDesk-App.exe: 8871424 bytes; SHA256 F26C2544F3AD4A701AE29C2D0AA15B0A6E900D17E014051DC210C42FBECA19AF
