@@ -9,8 +9,6 @@
 #include <vector>
 #include <atomic>
 #include <mutex>
-#include <thread>
-#include <future>
 
 extern "C" int ND_ReadClipboardFile(uintptr_t, int, long long, void *, int);
 extern "C" void ND_ReleaseClipboardFiles(uintptr_t);
@@ -127,34 +125,83 @@ public:
     HRESULT STDMETHODCALLTYPE UnlockRegion(ULARGE_INTEGER, ULARGE_INTEGER, DWORD) override { return STG_E_INVALIDFUNCTION; }
 };
 
-// The stream is owned by the MTA so Explorer's network reads never execute
-// on the App's STA window thread. Keep that apartment alive until the final
-// stream/clone releases its reference; the clipboard object itself stays STA.
-static HRESULT makeFileStream(std::shared_ptr<VirtualFiles> files,int index,IStream** result){
- *result=nullptr;
- try{
-  auto apartment=std::make_shared<StreamApartment>();
-  if(!apartment->stop)return E_OUTOFMEMORY;
-  struct Ready{std::promise<HRESULT> result;IStream* marshaled=nullptr;};
-  auto ready=std::make_shared<Ready>();auto future=ready->result.get_future();
-  auto stop=apartment->stop;
-  std::thread worker([files,index,apartment,stop,ready]()mutable{
-   auto hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-   bool initialized=SUCCEEDED(hr);
-   if(initialized){
-    auto object=new(std::nothrow)FileStream(files,index,apartment);
-    if(!object)hr=E_OUTOFMEMORY;
-    else{hr=CoMarshalInterThreadInterfaceInStream(IID_IStream,object,&ready->marshaled);object->Release();}
-   }
-   apartment.reset();
-   ready->result.set_value(hr);
-   WaitForSingleObject(stop.get(),INFINITE);
-   if(initialized)CoUninitialize();
-  });worker.detach();
-  auto hr=future.get();
-  if(FAILED(hr))return hr;
-  return CoGetInterfaceAndReleaseStream(ready->marshaled,IID_IStream,reinterpret_cast<void**>(result));
- }catch(...){return E_OUTOFMEMORY;}
+// 串流物件由 MTA 執行緒持有，避免 Explorer 的網路讀取阻塞 App 的 STA 視窗執行緒。
+// 維持該 apartment 存活直到最後一個 stream/clone 釋放參考；剪貼簿物件本身仍為 STA。
+struct FileStreamWorkerArgs {
+    std::shared_ptr<VirtualFiles> files;
+    int index;
+    std::shared_ptr<StreamApartment> apartment;
+    std::shared_ptr<void> stop;
+    HANDLE readyEvent;
+    HRESULT hr;
+    IStream *marshaled;
+};
+
+static DWORD WINAPI fileStreamWorker(LPVOID param) {
+    auto *ctx = static_cast<FileStreamWorkerArgs *>(param);
+    auto stop = ctx->stop;
+    HANDLE readyEvent = ctx->readyEvent;
+    HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    bool initialized = SUCCEEDED(hr);
+    if (initialized) {
+        auto object = new (std::nothrow) FileStream(ctx->files, ctx->index, ctx->apartment);
+        if (!object) {
+            hr = E_OUTOFMEMORY;
+        } else {
+            hr = CoMarshalInterThreadInterfaceInStream(IID_IStream, object, &ctx->marshaled);
+            object->Release();
+        }
+    }
+    ctx->apartment.reset();
+    ctx->files.reset();
+    ctx->stop.reset();
+    ctx->hr = hr;
+    // SetEvent 之後呼叫端會立即釋放 ctx，不可再存取 ctx。
+    SetEvent(readyEvent);
+    if (stop) {
+        WaitForSingleObject(stop.get(), INFINITE);
+    }
+    if (initialized) {
+        CoUninitialize();
+    }
+    return 0;
+}
+
+static HRESULT makeFileStream(std::shared_ptr<VirtualFiles> files, int index, IStream **result) {
+    *result = nullptr;
+    auto apartment = std::make_shared<StreamApartment>();
+    if (!apartment->stop) {
+        return E_OUTOFMEMORY;
+    }
+    HANDLE readyEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!readyEvent) {
+        return HRESULT_FROM_WIN32(GetLastError());
+    }
+    auto *ctx = new (std::nothrow) FileStreamWorkerArgs{
+        std::move(files), index, apartment, apartment->stop, readyEvent, E_FAIL, nullptr
+    };
+    if (!ctx) {
+        CloseHandle(readyEvent);
+        return E_OUTOFMEMORY;
+    }
+    apartment.reset();
+    HANDLE threadHandle = CreateThread(nullptr, 0, fileStreamWorker, ctx, 0, nullptr);
+    if (!threadHandle) {
+        DWORD err = GetLastError();
+        delete ctx;
+        CloseHandle(readyEvent);
+        return HRESULT_FROM_WIN32(err);
+    }
+    WaitForSingleObject(readyEvent, INFINITE);
+    CloseHandle(threadHandle);
+    CloseHandle(readyEvent);
+    HRESULT hr = ctx->hr;
+    IStream *marshaled = ctx->marshaled;
+    delete ctx;
+    if (FAILED(hr)) {
+        return hr;
+    }
+    return CoGetInterfaceAndReleaseStream(marshaled, IID_IStream, reinterpret_cast<void **>(result));
 }
 
 class FileClipboard final : public IDataObject {
@@ -250,18 +297,14 @@ public:
     }
     HRESULT STDMETHODCALLTYPE EnumFormatEtc(DWORD direction, IEnumFORMATETC **formats) override {
         if (direction != DATADIR_GET) return E_NOTIMPL;
-        try {
-            std::vector<FORMATETC> list = {
-                {descriptors, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL},
-                {contents, nullptr, DVASPECT_CONTENT, -1, TYMED_ISTREAM},
-                {effect, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL}
-            };
-            for (const auto &raw : files->formats)
-                list.push_back({raw.first, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL});
-            return SHCreateStdEnumFmtEtc(static_cast<UINT>(list.size()), list.data(), formats);
-        } catch (...) {
-            return E_OUTOFMEMORY;
-        }
+        std::vector<FORMATETC> list = {
+            {descriptors, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL},
+            {contents, nullptr, DVASPECT_CONTENT, -1, TYMED_ISTREAM},
+            {effect, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL}
+        };
+        for (const auto &raw : files->formats)
+            list.push_back({raw.first, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL});
+        return SHCreateStdEnumFmtEtc(static_cast<UINT>(list.size()), list.data(), formats);
     }
     HRESULT STDMETHODCALLTYPE GetDataHere(FORMATETC *, STGMEDIUM *) override { return E_NOTIMPL; }
     HRESULT STDMETHODCALLTYPE GetCanonicalFormatEtc(FORMATETC *, FORMATETC *out) override {
@@ -275,25 +318,20 @@ public:
 };
 
 extern "C" void *ND_NewClipboardFiles(uintptr_t token) {
-    try {
-        auto files = std::make_unique<VirtualFiles>();
-        files->token = token;
-        return files.release();
-    } catch (...) {
+    auto *files = new (std::nothrow) VirtualFiles();
+    if (!files) {
         ND_ReleaseClipboardFiles(token);
         return nullptr;
     }
+    files->token = token;
+    return files;
 }
 
 extern "C" int ND_AddClipboardFile(void *offer, const wchar_t *name, long long size, int directory) {
     auto files = static_cast<VirtualFiles *>(offer);
     if (!name || !*name || wcslen(name) >= MAX_PATH || size < 0) return 0;
-    try {
-        files->items.push_back({name, size, directory != 0});
-        return 1;
-    } catch (...) {
-        return 0;
-    }
+    files->items.push_back({name, size, directory != 0});
+    return 1;
 }
 
 extern "C" int ND_AddClipboardFormat(void *offer, const wchar_t *name, const char *data, int size) {
@@ -303,35 +341,31 @@ extern "C" int ND_AddClipboardFormat(void *offer, const wchar_t *name, const cha
     else if (wcscmp(name, L"DIB") == 0) id = CF_DIB;
     else id = static_cast<CLIPFORMAT>(RegisterClipboardFormatW(name));
     if (!id || size <= 0) return 0;
-    try {
-        files->formats.emplace_back(id, std::vector<char>(data, data + size));
-        return 1;
-    } catch (...) {
-        return 0;
-    }
+    files->formats.emplace_back(id, std::vector<char>(data, data + size));
+    return 1;
 }
 
 extern "C" void ND_DeleteClipboardFiles(void *offer) {
     delete static_cast<VirtualFiles *>(offer);
 }
 
-extern "C" long ND_PublishClipboardFiles(void *offer, unsigned long expected,unsigned long* sequence) {
+extern "C" long ND_PublishClipboardFiles(void *offer, unsigned long expected, unsigned long *sequence) {
     std::unique_ptr<VirtualFiles> owner(static_cast<VirtualFiles *>(offer));
     if (GetClipboardSequenceNumber() != expected) return HRESULT_FROM_WIN32(ERROR_RETRY);
-    try {
-        auto object = new FileClipboard(std::shared_ptr<VirtualFiles>(std::move(owner)));
-        if(GetClipboardSequenceNumber()!=expected) {object->Release();return HRESULT_FROM_WIN32(ERROR_RETRY);}
-        auto result = OleSetClipboard(object);
-        if(SUCCEEDED(result)) {
-            auto committed=GetClipboardSequenceNumber();
-            if(OleIsCurrentClipboard(object)!=S_OK) result=HRESULT_FROM_WIN32(ERROR_RETRY);
-            else *sequence=committed;
-        }
+    auto *object = new (std::nothrow) FileClipboard(std::shared_ptr<VirtualFiles>(std::move(owner)));
+    if (!object) return E_OUTOFMEMORY;
+    if (GetClipboardSequenceNumber() != expected) {
         object->Release();
-        return result;
-    } catch (...) {
-        return E_OUTOFMEMORY;
+        return HRESULT_FROM_WIN32(ERROR_RETRY);
     }
+    auto result = OleSetClipboard(object);
+    if (SUCCEEDED(result)) {
+        auto committed = GetClipboardSequenceNumber();
+        if (OleIsCurrentClipboard(object) != S_OK) result = HRESULT_FROM_WIN32(ERROR_RETRY);
+        else *sequence = committed;
+    }
+    object->Release();
+    return result;
 }
 
 // Uses the real filesystem Shell drop target, without changing the clipboard.
@@ -454,26 +488,62 @@ extern "C" int ND_TestClipboardObject(uintptr_t token) {
     return hr == S_FALSE && read == 5 && std::memcmp(buffer, "hello", 5) == 0 ? 0 : 7;
 }
 
-extern "C" int ND_TestClipboardStreamWhileSTAWaits(uintptr_t token){
- auto init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
- struct Uninitialize{HRESULT h;~Uninitialize(){if(SUCCEEDED(h))CoUninitialize();}} uninit{init};
- auto files=std::make_shared<VirtualFiles>();files->token=token;files->items.push_back({L"file.txt",5,false});
- IStream* stream=nullptr;if(FAILED(makeFileStream(files,0,&stream)))return 1;
- IStream* marshaled=nullptr;auto hr=CoMarshalInterThreadInterfaceInStream(IID_IStream,stream,&marshaled);stream->Release();if(FAILED(hr))return 2;
- HANDLE done=CreateEventW(nullptr,TRUE,FALSE,nullptr);if(!done){marshaled->Release();return 3;}
- auto result=std::make_shared<std::atomic<int>>(4);
- std::thread reader([marshaled,done,result]{
-  auto init=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-  IStream* remote=nullptr;
-  if(SUCCEEDED(init)){
-   if(SUCCEEDED(CoGetInterfaceAndReleaseStream(marshaled,IID_IStream,reinterpret_cast<void**>(&remote)))){
-   char data[5]{};ULONG read=0;auto hr=remote->Read(data,5,&read);remote->Release();
-   if(SUCCEEDED(hr)&&read==5&&std::memcmp(data,"hello",5)==0)*result=0;
-   }
-  }else marshaled->Release();
-  if(SUCCEEDED(init))CoUninitialize();SetEvent(done);
- });
- // Deliberately do not pump STA messages while the other apartment reads.
- if(WaitForSingleObject(done,3000)!=WAIT_OBJECT_0){reader.detach();return 5;}
- reader.join();CloseHandle(done);return result->load();
+struct TestClipboardReaderArgs {
+    IStream *marshaled;
+    HANDLE done;
+    std::shared_ptr<std::atomic<int>> result;
+};
+
+static DWORD WINAPI testClipboardReaderThread(LPVOID param) {
+    auto *ctx = static_cast<TestClipboardReaderArgs *>(param);
+    IStream *marshaled = ctx->marshaled;
+    HANDLE done = ctx->done;
+    auto result = ctx->result;
+    delete ctx;
+    auto init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    IStream *remote = nullptr;
+    if (SUCCEEDED(init)) {
+        if (SUCCEEDED(CoGetInterfaceAndReleaseStream(marshaled, IID_IStream, reinterpret_cast<void **>(&remote)))) {
+            char data[5]{};
+            ULONG read = 0;
+            auto hr = remote->Read(data, 5, &read);
+            remote->Release();
+            if (SUCCEEDED(hr) && read == 5 && std::memcmp(data, "hello", 5) == 0) *result = 0;
+        }
+    } else {
+        marshaled->Release();
+    }
+    if (SUCCEEDED(init)) CoUninitialize();
+    SetEvent(done);
+    return 0;
+}
+
+extern "C" int ND_TestClipboardStreamWhileSTAWaits(uintptr_t token) {
+    auto init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    struct Uninitialize { HRESULT h; ~Uninitialize() { if (SUCCEEDED(h)) CoUninitialize(); } } uninit{init};
+    auto files = std::make_shared<VirtualFiles>();
+    files->token = token;
+    files->items.push_back({L"file.txt", 5, false});
+    IStream *stream = nullptr;
+    if (FAILED(makeFileStream(files, 0, &stream))) return 1;
+    IStream *marshaled = nullptr;
+    auto hr = CoMarshalInterThreadInterfaceInStream(IID_IStream, stream, &marshaled);
+    stream->Release();
+    if (FAILED(hr)) return 2;
+    HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!done) { marshaled->Release(); return 3; }
+    auto result = std::make_shared<std::atomic<int>>(4);
+    auto *args = new (std::nothrow) TestClipboardReaderArgs{marshaled, done, result};
+    if (!args) { CloseHandle(done); marshaled->Release(); return 3; }
+    HANDLE reader = CreateThread(nullptr, 0, testClipboardReaderThread, args, 0, nullptr);
+    if (!reader) { delete args; CloseHandle(done); marshaled->Release(); return 3; }
+    // 刻意不派送 STA 訊息，驗證另一 apartment 讀取不會死結。
+    if (WaitForSingleObject(done, 3000) != WAIT_OBJECT_0) {
+        CloseHandle(reader);
+        return 5;
+    }
+    WaitForSingleObject(reader, INFINITE);
+    CloseHandle(reader);
+    CloseHandle(done);
+    return result->load();
 }

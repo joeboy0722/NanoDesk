@@ -7,7 +7,7 @@ Push-Location -LiteralPath $PSScriptRoot
 try {
     if (-not $env:GOCACHE) { $env:GOCACHE = Join-Path ([IO.Path]::GetTempPath()) 'nanodesk-go-build' }
     $env:CGO_CFLAGS = '-Os -ffunction-sections -fdata-sections'
-    $env:CGO_CXXFLAGS = '-Os -ffunction-sections -fdata-sections -fno-rtti'
+    $env:CGO_CXXFLAGS = '-Os -ffunction-sections -fdata-sections -fno-rtti -fno-exceptions'
     & windres -F pe-x86-64 -i app.rc -o web/app_windows_amd64.syso
     if ($LASTEXITCODE -ne 0) { throw 'Resource compilation failed' }
     & windres -F pe-x86-64 -i app/template.rc -o app/app_windows_amd64.syso
