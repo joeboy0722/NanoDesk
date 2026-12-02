@@ -2,7 +2,7 @@ package engine
 
 import (
 	"fmt"
-	"github.com/pion/webrtc/v4"
+	"kvm/app/ndlink"
 	"kvm/core/streamtrace"
 	"sync"
 	"time"
@@ -30,14 +30,12 @@ func (b *bulkSender) signal() {
 	}
 }
 func (b *bulkSender) stop() { b.init(); b.close.Do(func() { close(b.done) }); b.signal() }
-func (p *Peer) setupFileChannel(d *webrtc.DataChannel) {
+func (p *Peer) setupFileChannel(d *ndlink.DataChannel) {
 	p.bulk.init()
 	d.SetBufferedAmountLowThreshold(256 * 1024)
 	d.OnBufferedAmountLow(p.bulk.signal)
 }
 
-// One producer at a time admits bounded messages to SCTP. The transport gate
-// separately gives SRTP precedence over already admitted DTLS datagrams.
 func (p *Peer) sendBulk(data []byte, cancel <-chan struct{}, valid func() bool) error {
 	p.mu.Lock()
 	d, closed := p.file, p.closed
@@ -47,7 +45,7 @@ func (p *Peer) sendBulk(data []byte, cancel <-chan struct{}, valid func() bool) 
 	}
 	return p.sendBulkOn(d, data, cancel, valid)
 }
-func (p *Peer) sendBulkOn(d *webrtc.DataChannel, data []byte, cancel <-chan struct{}, valid func() bool) error {
+func (p *Peer) sendBulkOn(d *ndlink.DataChannel, data []byte, cancel <-chan struct{}, valid func() bool) error {
 	p.bulk.init()
 	p.bulk.mu.Lock()
 	defer p.bulk.mu.Unlock()
@@ -70,7 +68,7 @@ func (p *Peer) sendBulkOn(d *webrtc.DataChannel, data []byte, cancel <-chan stru
 			return fmt.Errorf("已結束")
 		default:
 		}
-		if d.ReadyState() != webrtc.DataChannelStateOpen {
+		if d.ReadyState() != ndlink.ChannelStateOpen {
 			return fmt.Errorf("檔案通道已關閉")
 		}
 		ceiling := uint64(bulkMaxBuffered)
@@ -111,11 +109,11 @@ func (p *Peer) deferBulk(delay time.Duration) {
 	}
 	p.bulk.signal()
 }
-func (p *Peer) setFileMeta(d *webrtc.DataChannel) {
+func (p *Peer) setFileMeta(d *ndlink.DataChannel) {
 	p.mu.Lock()
 	p.fileMetaChannel = d
 	p.mu.Unlock()
-	d.OnMessage(func(m webrtc.DataChannelMessage) {
+	d.OnMessage(func(m ndlink.DataMessage) {
 		if p.handleClipboardFile(m.Data) {
 			return
 		}
@@ -126,7 +124,7 @@ func (p *Peer) sendFileControl(data []byte) error {
 	p.mu.Lock()
 	d, closed := p.fileMetaChannel, p.closed
 	p.mu.Unlock()
-	if closed || d == nil || d.ReadyState() != webrtc.DataChannelStateOpen {
+	if closed || d == nil || d.ReadyState() != ndlink.ChannelStateOpen {
 		return fmt.Errorf("檔案控制通道未就緒，兩端需使用新版")
 	}
 	if d.BufferedAmount() > 64*1024 {

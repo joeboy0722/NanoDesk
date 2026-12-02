@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"github.com/pion/webrtc/v4"
+	"kvm/app/ndlink"
 	"kvm/core/capture"
 	"strings"
 	"sync"
@@ -46,7 +46,7 @@ type automationPeer struct {
 	sendMu           sync.Mutex
 	inputMu          sync.Mutex
 	captureMu        sync.Mutex
-	channel, stop    *webrtc.DataChannel
+	channel, stop    *ndlink.DataChannel
 	fragments        []byte
 	pending          map[uint64]chan AutomationReply
 	next             atomic.Uint64
@@ -63,15 +63,15 @@ type automationPeer struct {
 
 func (p *Peer) openAutomationChannels() error {
 	for _, name := range []string{"automation", "automation-stop"} {
-		d, err := p.pc.CreateDataChannel(name, nil)
-		if err != nil {
-			return err
+		d := p.link.Channel(name)
+		if d == nil {
+			return fmt.Errorf("自動化通道不可用")
 		}
 		p.setAutomationChannel(d)
 	}
 	return nil
 }
-func (p *Peer) setAutomationChannel(d *webrtc.DataChannel) {
+func (p *Peer) setAutomationChannel(d *ndlink.DataChannel) {
 	a := &p.automation
 	a.mu.Lock()
 	if d.Label() == "automation-stop" {
@@ -91,12 +91,13 @@ func (p *Peer) setAutomationChannel(d *webrtc.DataChannel) {
 	}
 	a.mu.Unlock()
 	p.setupFileChannel(d)
-	d.OnMessage(func(m webrtc.DataChannelMessage) {
-		if d.Label() == "automation-stop" && !m.IsString {
+	d.OnMessage(func(m ndlink.DataMessage) {
+		isFrag := len(m.Data) > 0 && m.Data[0] <= 2
+		if d.Label() == "automation-stop" && isFrag {
 			return
 		}
 		data := m.Data
-		if !m.IsString {
+		if isFrag {
 			a.mu.Lock()
 			if len(data) == 0 {
 				a.mu.Unlock()
@@ -183,7 +184,7 @@ func (p *Peer) sendAutomation(ctx context.Context, r AutomationReply, priority b
 	}
 	closed := a.closed
 	a.mu.Unlock()
-	if closed || d == nil || d.ReadyState() != webrtc.DataChannelStateOpen {
+	if closed || d == nil || d.ReadyState() != ndlink.ChannelStateOpen {
 		return fmt.Errorf("AUTOMATION_UNAVAILABLE: 兩端需更新 APP")
 	}
 	if len(data) <= 16000 {
@@ -193,7 +194,7 @@ func (p *Peer) sendAutomation(ctx context.Context, r AutomationReply, priority b
 		if d.BufferedAmount() > 128*1024 {
 			return fmt.Errorf("AUTOMATION_BUSY")
 		}
-		return d.SendText(string(data))
+		return d.Send(data)
 	}
 	for offset := 0; offset < len(data); offset += 16000 {
 		end := min(len(data), offset+16000)

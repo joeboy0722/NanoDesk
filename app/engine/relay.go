@@ -1,27 +1,48 @@
 package engine
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"fmt"
 	"github.com/gorilla/websocket"
 	"kvm/core/identity"
+	"kvm/core/protocol"
+	"kvm/core/relay"
 	"kvm/core/streamtrace"
 	"net"
 	"net/http"
 	"net/url"
-	"strings"
+	"os"
 	"sync"
 	"time"
-
-	"github.com/pion/ice/v4"
-	"github.com/pion/webrtc/v4"
-	"kvm/core/protocol"
-	"kvm/core/relay"
 )
 
-// relayPeerAPI exposes a stable virtual candidate over a dedicated relay leg.
-// The caller owns the mux and closes it when the PeerConnection is closed.
-func relayPeerAPI(path *protocol.RelayPath, caller bool, config identity.Settings, onFailure func()) (*webrtc.API, ice.UDPMux, *relay.SwitchConn, error) {
+func trustedTLS(s identity.Settings) (*tls.Config, error) {
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if s.EmbeddedCA != "" || (!s.ServerLocked && s.CAFile != "") {
+		b := []byte(s.EmbeddedCA)
+		if len(b) == 0 {
+			var err error
+			b, err = os.ReadFile(s.CAFile)
+			if err != nil {
+				return nil, err
+			}
+		}
+		pool, err := x509.SystemCertPool()
+		if err != nil {
+			pool = x509.NewCertPool()
+		}
+		if !pool.AppendCertsFromPEM(b) {
+			return nil, fmt.Errorf("CA 憑證無效")
+		}
+		cfg.RootCAs = pool
+	}
+	return cfg, nil
+}
+
+// openRelaySocket 建立並回傳支援熱切換的加密中繼連線。
+func openRelaySocket(path *protocol.RelayPath, caller bool, config identity.Settings, onFailure func()) (*relay.SwitchConn, net.Addr, error) {
 	left := &net.UDPAddr{IP: net.IPv4(198, 18, 0, 1), Port: 10001}
 	right := &net.UDPAddr{IP: net.IPv4(198, 18, 0, 2), Port: 10002}
 	local, remote := right, left
@@ -37,34 +58,12 @@ func relayPeerAPI(path *protocol.RelayPath, caller bool, config identity.Setting
 	}
 
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("中繼路徑建立失敗: %w", err)
+		return nil, nil, fmt.Errorf("中繼路徑建立失敗: %w", err)
 	}
 	streamtrace.Emit(streamtrace.Event{Stage: "relay.configuration", Value: path.BandwidthMbps, Result: boolInt(config.RelayTLSOnly || path.TLS)})
 	conn.SetPacingMbps(path.BandwidthMbps)
 	stable := relay.NewSwitchConn(conn, local, onFailure)
-	var mux ice.UDPMux = ice.NewUDPMuxDefault(ice.UDPMuxParams{UDPConn: stable})
-	if !config.RelayOnly && !config.RelayTLSOnly {
-		direct, err := ice.NewMultiUDPMuxFromPort(0)
-		if err != nil {
-			mux.Close()
-			return nil, nil, nil, err
-		}
-		mux = ice.NewMultiUDPMuxDefault(direct, mux)
-	}
-	var settings webrtc.SettingEngine
-	mux = priorityMux(mux)
-	settings.SetICEUDPMux(mux)
-	settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6})
-	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
-	settings.SetSCTPMaxMessageSize(65536)
-	settings.SetSCTPMaxReceiveBufferSize(8 * 1024 * 1024)
-	settings.SetICETimeouts(5*time.Second, 25*time.Second, time.Second)
-	api, err := videoAPI(settings)
-	if err != nil {
-		mux.Close()
-		return nil, nil, nil, err
-	}
-	return api, mux, stable, nil
+	return stable, remote, nil
 }
 
 func dialTLSRelay(path *protocol.RelayPath, remote net.Addr, config identity.Settings) (*relay.ClientConn, error) {
@@ -89,28 +88,6 @@ func dialTLSRelay(path *protocol.RelayPath, remote net.Addr, config identity.Set
 		return nil, err
 	}
 	return relay.ConnectPacket(relay.NewWebSocketPacketConn(socket), socket.RemoteAddr(), remote, path.Credentials)
-}
-
-// relayCandidatePriority makes a direct pair outrank the virtual relay pair.
-// The virtual addresses are scoped to this PeerConnection and never routed by
-// the OS. Actual relay transport can independently use IPv4, IPv6, or TLS.
-func relayCandidatePriority(sdp string) string {
-	lines := strings.Split(sdp, "\r\n")
-	for i, line := range lines {
-		if !strings.HasPrefix(line, "a=candidate:") {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 8 {
-			continue
-		}
-		if fields[4] == "198.18.0.1" && fields[5] == "10001" ||
-			fields[4] == "198.18.0.2" && fields[5] == "10002" {
-			fields[3] = "1"
-			lines[i] = strings.Join(fields, " ")
-		}
-	}
-	return strings.Join(lines, "\r\n")
 }
 
 func (e *Engine) probeRelayCandidates(sid string, candidates []relay.Candidate, generation uint64) {

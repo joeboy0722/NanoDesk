@@ -9,76 +9,50 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pion/webrtc/v4"
+	"kvm/app/ndlink"
 )
 
 func TestClipboardFilesBidirectional(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	e := &Engine{ctx: ctx, peers: make(map[string]*Peer)}
-	makePeer := func(id string) *Peer {
-		pc, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+	makePeer := func(id string, caller bool) *Peer {
+		link, err := ndlink.NewSession(ndlink.SessionConfig{Caller: caller, AllowDirect: true})
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { pc.Close() })
-		p := &Peer{sid: id, engine: e, pc: pc}
+		t.Cleanup(func() { _ = link.Close() })
+		p := &Peer{sid: id, engine: e, link: link, caller: caller}
 		e.peers[id] = p
 		return p
 	}
-	left, right := makePeer("left"), makePeer("right")
+	left, right := makePeer("left", true), makePeer("right", false)
 	opened := make(chan struct{}, 4)
-	attach := func(p *Peer, channel *webrtc.DataChannel) {
+	attach := func(p *Peer, channel *ndlink.DataChannel) {
 		p.mu.Lock()
 		p.file = channel
 		p.mu.Unlock()
 		p.setupFileChannel(channel)
-		channel.OnMessage(func(m webrtc.DataChannelMessage) { p.handleClipboardFile(m.Data) })
+		channel.OnMessage(func(m ndlink.DataMessage) { p.handleClipboardFile(m.Data) })
 		channel.OnOpen(func() { opened <- struct{}{} })
 	}
-	right.pc.OnDataChannel(func(d *webrtc.DataChannel) {
-		if d.Label() == "filemeta" {
-			right.setFileMeta(d)
-			d.OnOpen(func() { opened <- struct{}{} })
-		} else {
-			attach(right, d)
-		}
-	})
-	channel, err := left.pc.CreateDataChannel("files", nil)
-	if err != nil {
-		t.Fatal(err)
+	for _, p := range []*Peer{left, right} {
+		attach(p, p.link.Channel("files"))
+		meta := p.link.Channel("filemeta")
+		p.setFileMeta(meta)
+		meta.OnOpen(func() { opened <- struct{}{} })
 	}
-	attach(left, channel)
-	meta, err := left.pc.CreateDataChannel("filemeta", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	left.setFileMeta(meta)
-	meta.OnOpen(func() { opened <- struct{}{} })
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	setLocal := func(pc *webrtc.PeerConnection, description webrtc.SessionDescription) {
-		t.Helper()
-		ready := webrtc.GatheringCompletePromise(pc)
-		check(pc.SetLocalDescription(description))
-		select {
-		case <-ready:
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
-	}
-	offer, err := left.pc.CreateOffer(nil)
+	offer, err := left.link.CreateOffer()
 	check(err)
-	setLocal(left.pc, offer)
-	check(right.pc.SetRemoteDescription(*left.pc.LocalDescription()))
-	answer, err := right.pc.CreateAnswer(nil)
+	answer, err := right.link.AcceptOffer(offer)
 	check(err)
-	setLocal(right.pc, answer)
-	check(left.pc.SetRemoteDescription(*right.pc.LocalDescription()))
+	check(left.link.AcceptAnswer(answer))
 	for range 4 {
 		select {
 		case <-opened:

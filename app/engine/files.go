@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pion/webrtc/v4"
+	"kvm/app/ndlink"
 	"kvm/core/desktop"
 )
 
@@ -213,7 +213,7 @@ func (e *Engine) SendFiles(sid string, paths []string) error {
 	p.automation.mu.Lock()
 	channel := p.automation.channel
 	p.automation.mu.Unlock()
-	if e.state != nil && e.state.Path != "" && channel != nil && channel.ReadyState() == webrtc.DataChannelStateOpen {
+	if e.state != nil && e.state.Path != "" && channel != nil && channel.ReadyState() == ndlink.ChannelStateOpen {
 		if len(paths) == 0 || len(paths) > 4 {
 			return fmt.Errorf("每批最多 4 個檔案／資料夾")
 		}
@@ -267,7 +267,7 @@ func (e *Engine) sendLegacyFiles(sid string, paths []string) error {
 		limit = 1 << 30
 	}
 	p.mu.Unlock()
-	if d == nil || d.ReadyState() != webrtc.DataChannelStateOpen {
+	if d == nil || d.ReadyState() != ndlink.ChannelStateOpen {
 		return fmt.Errorf("檔案通道未就緒")
 	}
 	var total int64
@@ -356,7 +356,7 @@ func (e *Engine) CancelFiles(sid string) {
 		p.mu.Unlock()
 	}
 }
-func (p *Peer) sendFile(d *webrtc.DataChannel, path, transfer string, cancel <-chan struct{}) error {
+func (p *Peer) sendFile(d *ndlink.DataChannel, path, transfer string, cancel <-chan struct{}) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err

@@ -16,17 +16,13 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	pionice "github.com/pion/ice/v4"
-	"github.com/pion/rtcp"
-	"github.com/pion/rtp"
-	"github.com/pion/rtp/codecs"
-	"github.com/pion/webrtc/v4"
-	"github.com/pion/webrtc/v4/pkg/media"
+	"kvm/app/ndlink"
 	"kvm/core/auth"
 	"kvm/core/desktop"
 	"kvm/core/identity"
 	"kvm/core/protocol"
 	"kvm/core/relay"
+	"net"
 )
 
 type Event struct {
@@ -90,17 +86,14 @@ type Peer struct {
 	relayGeneration     uint64
 	relayRecovering     bool
 	relayRecoveryTicket uint64
-	relayMux            pionice.UDPMux
 	mu                  sync.Mutex
 	sendMu              sync.Mutex
 	fragments           []byte
 	engine              *Engine
 	sid, id, ip         string
 	caller              bool
-	pc                  *webrtc.PeerConnection
-	control, file       *webrtc.DataChannel
-	track               *webrtc.TrackLocalStaticRTP
-	packetizer          rtp.Packetizer
+	link                *ndlink.Session
+	control, file       *ndlink.DataChannel
 	videoClock          sourceVideoClock
 	videoWrite          sync.Mutex
 	client              *desktop.Client
@@ -109,7 +102,7 @@ type Peer struct {
 	recv                *receiver
 	sending             bool
 	fileCancel          chan struct{}
-	fileMetaChannel     *webrtc.DataChannel
+	fileMetaChannel     *ndlink.DataChannel
 	bulk                bulkSender
 	videoBusy           atomic.Int32
 	bulkHold            atomic.Int64
@@ -517,63 +510,30 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 		return fmt.Errorf("連線數已滿")
 	}
 	e.mu.Unlock()
-	var ice []webrtc.ICEServer
-	for _, v := range m.ICE {
-		ice = append(ice, webrtc.ICEServer{URLs: v.URLs, Username: v.Username, Credential: v.Credential})
-	}
 	settings := e.Settings()
-	if settings.RelayTLSOnly {
-		var filtered []protocol.ICE
-		for _, server := range m.ICE {
-			var urls []string
-			for _, u := range server.URLs {
-				if strings.HasPrefix(u, "turns:") {
-					urls = append(urls, u)
-				}
-			}
-			if len(urls) > 0 {
-				server.URLs = urls
-				filtered = append(filtered, server)
-			}
-		}
-		m.ICE = filtered
-		ice = nil
-		for _, v := range m.ICE {
-			ice = append(ice, webrtc.ICEServer{URLs: v.URLs, Username: v.Username, Credential: v.Credential})
-		}
-	}
-	var api *webrtc.API
 	var err error
-	var relayMux pionice.UDPMux
 	var relaySocket *relay.SwitchConn
+	var relayPeer net.Addr
 	if m.RelayPath != nil {
-		api, relayMux, relaySocket, err = relayPeerAPI(m.RelayPath, m.Caller, settings, func() { e.recoverRelay(m.Session) })
-		if err != nil {
-			return err
-		}
-		ice = nil
-		if !settings.RelayOnly && !settings.RelayTLSOnly && !m.RelayPath.TLS {
-			ice = []webrtc.ICEServer{{URLs: []string{"stun:" + m.RelayPath.Address}}}
-		}
-	}
-	if m.RelayPath == nil {
-		api, relayMux, err = peerAPI(settings, m.ICE)
+		relaySocket, relayPeer, err = openRelaySocket(m.RelayPath, m.Caller, settings, func() { e.recoverRelay(m.Session) })
 		if err != nil {
 			return err
 		}
 	}
-	policy := webrtc.ICETransportPolicyAll
-	if m.RelayPath == nil && (settings.RelayOnly || settings.RelayTLSOnly) {
-		policy = webrtc.ICETransportPolicyRelay
-	}
-	pc, err := api.NewPeerConnection(webrtc.Configuration{ICEServers: ice, ICETransportPolicy: policy})
+	allowDirect := !settings.RelayOnly && !settings.RelayTLSOnly
+	link, err := ndlink.NewSession(ndlink.SessionConfig{
+		Caller:      m.Caller,
+		RelayConn:   relaySocket,
+		RelayPeer:   relayPeer,
+		AllowDirect: allowDirect,
+	})
 	if err != nil {
-		if relayMux != nil {
-			relayMux.Close()
+		if relaySocket != nil {
+			relaySocket.Close()
 		}
 		return err
 	}
-	p := &Peer{relaySocket: relaySocket, relayMux: relayMux, engine: e, sid: m.Session, id: m.Target, ip: m.IP, caller: m.Caller, pc: pc, fileAck: make(chan fileMeta, 8)}
+	p := &Peer{relaySocket: relaySocket, engine: e, sid: m.Session, id: m.Target, ip: m.IP, caller: m.Caller, link: link, fileAck: make(chan fileMeta, 8)}
 	ownerHash := sha256.Sum256(m.Public)
 	p.automationOwner = hex.EncodeToString(ownerHash[:])
 	if m.Caller && e.services.VideoSink != nil {
@@ -583,72 +543,52 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 		e.recovery[p.sid] = &videoRecovery{object: p.traceObject(), session: p.videoGeneration, epoch: 1, stage: 1}
 		e.videoMu.Unlock()
 	}
-	if streamtrace.Enabled() {
-		go p.traceStats()
-	}
 	if m.RelayPath != nil {
 		p.traceRelayTLS.Store(settings.RelayTLSOnly || m.RelayPath.TLS)
 		p.relayGeneration = m.RelayPath.Credentials.Generation
 		p.relayBudgetMbps.Store(m.RelayPath.BandwidthMbps)
 	}
-	pc.SCTP().Transport().ICETransport().OnSelectedCandidatePairChange(p.selectVideoPath)
 	e.mu.Lock()
 	e.peers[m.Session] = p
 	e.mu.Unlock()
 	e.videoMu.Lock()
 	e.waitingKey[p.sid] = true
 	e.videoMu.Unlock()
-	pc.OnConnectionStateChange(func(s webrtc.PeerConnectionState) {
-		e.emit(Event{Kind: "peer_status", Session: p.sid, Text: s.String()})
-		if s == webrtc.PeerConnectionStateConnected {
-			kind := "直連"
-			stats := pc.GetStats()
-			for _, v := range stats {
-				if pair, ok := v.(webrtc.ICECandidatePairStats); ok && pair.Nominated {
-					for _, id := range []string{pair.LocalCandidateID, pair.RemoteCandidateID} {
-						if c, ok := stats[id].(webrtc.ICECandidateStats); ok && (c.CandidateType == webrtc.ICECandidateTypeRelay || c.IP == "198.18.0.1" || c.IP == "198.18.0.2") {
-							kind = "中繼"
-						}
-					}
-				}
-			}
-			e.emit(Event{Kind: "peer_status", Session: p.sid, Text: kind})
-		}
-		if s == webrtc.PeerConnectionStateFailed || s == webrtc.PeerConnectionStateClosed {
+
+	link.OnStateChange(func(st string) {
+		switch st {
+		case "connected":
+			e.emit(Event{Kind: "peer_status", Session: p.sid, Text: "connected"})
+		case "直連":
+			p.directVideoPath.Store(true)
+			e.emit(Event{Kind: "peer_status", Session: p.sid, Text: "直連"})
+		case "中繼":
+			p.directVideoPath.Store(false)
+			e.emit(Event{Kind: "peer_status", Session: p.sid, Text: "中繼"})
+		case "closed":
 			go p.Close()
 		}
 	})
+
+	ctrl := link.Channel("control")
+	p.setControl(ctrl)
+	if er := p.openAutomationChannels(); er != nil {
+		p.Close()
+		return er
+	}
+	file := link.Channel("files")
+	p.mu.Lock()
+	p.file = file
+	if !m.Caller {
+		p.recv = &receiver{peer: p}
+	}
+	recv := p.recv
+	p.mu.Unlock()
+	p.setupFileChannel(file)
+	p.setFileMeta(link.Channel("filemeta"))
+
 	if m.Caller {
-		if _, err = pc.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}); err != nil {
-			p.Close()
-			return err
-		}
-		ctrl, er := pc.CreateDataChannel("control", nil)
-		if er != nil {
-			p.Close()
-			return er
-		}
-		p.setControl(ctrl)
-		if er := p.openAutomationChannels(); er != nil {
-			p.Close()
-			return er
-		}
-		file, er := pc.CreateDataChannel("files", nil)
-		if er != nil {
-			p.Close()
-			return er
-		}
-		p.mu.Lock()
-		p.file = file
-		p.mu.Unlock()
-		p.setupFileChannel(file)
-		meta, er := pc.CreateDataChannel("filemeta", nil)
-		if er != nil {
-			p.Close()
-			return er
-		}
-		p.setFileMeta(meta)
-		file.OnMessage(func(m webrtc.DataChannelMessage) {
+		file.OnMessage(func(m ndlink.DataMessage) {
 			if p.handleClipboardFile(m.Data) {
 				return
 			}
@@ -660,75 +600,36 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 				}
 			}
 		})
-		pc.OnTrack(func(t *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
-			if t.Codec().MimeType != webrtc.MimeTypeH264 {
-				p.Close()
-				return
+		link.OnVideo(func(f ndlink.VideoFrame) {
+			p.diagnosticPackets.Add(1)
+			p.diagnosticBytes.Add(uint64(len(f.Data)))
+			p.diagnosticSamples.Add(1)
+			if f.Keyframe {
+				p.diagnosticKeys.Add(1)
 			}
-			assembler := newVideoAssembler()
-			assembler.object = p.traceObject()
-			observer := newRTPTrace(p.traceObject())
-			packets := make(chan *rtp.Packet, 64)
-			readDone := make(chan struct{})
-			cancelRead := make(chan struct{})
-			defer close(cancelRead)
-			go func() {
-				defer close(readDone)
-				for {
-					packet, _, err := t.ReadRTP()
-					if err != nil {
-						return
-					}
-					select {
-					case packets <- packet:
-					case <-cancelRead:
-						return
-					}
-				}
-			}()
-			timer := time.NewTicker(10 * time.Millisecond)
-			defer timer.Stop()
-			emit := func(samples []*media.Sample) {
-				for _, sample := range samples {
-					streamtrace.Emit(streamtrace.Event{Stage: "rtp.sample", Object: p.traceObject(), Frame: uint64(sample.PacketTimestamp), Value: int64(len(sample.Data)), Result: int64(sample.PrevDroppedPackets)})
-					p.diagnosticSamples.Add(1)
-					if annexKeyframe(sample.Data) {
-						p.diagnosticKeys.Add(1)
-					}
-					e.emitVideoSample(p, sample)
-				}
-				if assembler.loss {
-					e.videoLostPeer(p)
-					assembler.loss = false
-				}
-			}
+			e.emitVideoFrame(p, f.Data, uint64(f.Timestamp))
+		})
+		link.OnVideoLoss(func() {
+			e.videoLostPeer(p)
+		})
+		go func() {
+			ticker := time.NewTicker(50 * time.Millisecond)
+			defer ticker.Stop()
 			for {
 				select {
-				case packet := <-packets:
-					p.diagnosticPackets.Add(1)
-					p.diagnosticBytes.Add(uint64(len(packet.Payload)))
-					observer.packet(packet)
-					emit(assembler.push(packet, time.Now()))
-				case now := <-timer.C:
-					emit(assembler.drain(now))
-					e.retryVideo(p, now)
-				case <-readDone:
-					for {
-						select {
-						case packet := <-packets:
-							p.diagnosticPackets.Add(1)
-							p.diagnosticBytes.Add(uint64(len(packet.Payload)))
-							observer.packet(packet)
-							emit(assembler.push(packet, time.Now()))
-						default:
-							return
-						}
-					}
 				case <-e.ctx.Done():
 					return
+				case now := <-ticker.C:
+					p.mu.Lock()
+					closed := p.closed
+					p.mu.Unlock()
+					if closed {
+						return
+					}
+					e.retryVideo(p, now)
 				}
 			}
-		})
+		}()
 		e.emit(Event{Kind: "open", Session: p.sid, Text: p.id})
 		go func() {
 			if er := p.offer(); er != nil {
@@ -737,121 +638,49 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 			}
 		}()
 	} else {
-		track, er := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"}, "desktop", "NanoDesk")
-		if er != nil {
-			p.Close()
-			return er
-		}
-		p.track = track
-		sender, er := pc.AddTrack(track)
-		if er != nil {
-			p.Close()
-			return er
-		}
-		if streamtrace.Enabled() {
-			for _, encoding := range sender.GetParameters().Encodings {
-				streamtrace.Emit(streamtrace.Event{Stage: "transport.ssrc", Object: p.traceObject(), Value: int64(encoding.SSRC)})
+		file.OnMessage(func(m ndlink.DataMessage) {
+			if !p.handleClipboardFile(m.Data) && recv != nil {
+				recv.message(m.Data)
 			}
-		}
-		go func() {
-			for {
-				packets, _, er := sender.ReadRTCP()
-				if er != nil {
-					return
-				}
-				for _, packet := range packets {
-					switch feedback := packet.(type) {
-					case *rtcp.ReceiverReport:
-						for _, report := range feedback.Reports {
-							for _, encoding := range sender.GetParameters().Encodings {
-								if report.SSRC == uint32(encoding.SSRC) {
-									streamtrace.Emit(streamtrace.Event{Stage: "rtcp.report", Object: p.traceObject(), Value: int64(report.FractionLost), Result: int64(report.TotalLost)})
-									p.videoRate.observe(time.Now(), p.configuredVideoBitrateKbps(), report.FractionLost)
-									if report.FractionLost >= 13 {
-										p.deferBulk(250 * time.Millisecond)
-									}
-								}
-							}
-						}
-					case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
-						p.mu.Lock()
-						c := p.client
-						p.mu.Unlock()
-						if c != nil {
-							e.host.Load().Command(c, []byte(`{"type":"request_keyframe"}`))
-						}
-					}
+		})
+		link.OnFeedback(func(fractionLost uint8, totalLost uint32, wantKeyframe bool) {
+			if totalLost > 0 || fractionLost > 0 {
+				streamtrace.Emit(streamtrace.Event{Stage: "rtcp.report", Object: p.traceObject(), Value: int64(fractionLost), Result: int64(totalLost)})
+				p.videoRate.observe(time.Now(), p.configuredVideoBitrateKbps(), fractionLost)
+				if fractionLost >= 13 {
+					p.deferBulk(250 * time.Millisecond)
 				}
 			}
-		}()
-		pc.OnDataChannel(func(d *webrtc.DataChannel) {
-			switch d.Label() {
-			case "automation", "automation-stop":
-				p.setAutomationChannel(d)
-			case "control":
-				p.setControl(d)
-			case "filemeta":
-				p.setFileMeta(d)
-			case "files":
+			if wantKeyframe {
 				p.mu.Lock()
-				p.file = d
-				p.recv = &receiver{peer: p}
-				recv := p.recv
+				c := p.client
 				p.mu.Unlock()
-				p.setupFileChannel(d)
-				d.OnMessage(func(m webrtc.DataChannelMessage) {
-					if !p.handleClipboardFile(m.Data) {
-						recv.message(m.Data)
-					}
-				})
+				if c != nil && e.host.Load() != nil {
+					e.host.Load().Command(c, []byte(`{"type":"request_keyframe"}`))
+				}
 			}
 		})
 	}
 	return nil
 }
 func (p *Peer) offer() error {
-	o, err := p.pc.CreateOffer(nil)
+	raw, err := p.link.CreateOffer()
 	if err != nil {
 		return err
 	}
-	return p.local(o, "offer")
-}
-func (p *Peer) local(d webrtc.SessionDescription, kind string) error {
-	gather := webrtc.GatheringCompletePromise(p.pc)
-	if err := p.pc.SetLocalDescription(d); err != nil {
-		return err
-	}
-	select {
-	case <-gather:
-	case <-time.After(15 * time.Second):
-		return fmt.Errorf("網路協調逾時")
-	case <-p.engine.ctx.Done():
-		return context.Canceled
-	}
-	sdp := p.pc.LocalDescription().SDP
-	if p.relayMux != nil {
-		sdp = relayCandidatePriority(sdp)
-	}
-	return p.engine.signal(protocol.Signal{Type: kind, Session: p.sid, SDP: sdp})
+	return p.engine.signal(protocol.Signal{Type: "offer", Session: p.sid, SDP: string(raw)})
 }
 func (p *Peer) description(m protocol.Signal) error {
-	kind := webrtc.SDPTypeAnswer
 	if m.Type == "offer" {
-		kind = webrtc.SDPTypeOffer
-	}
-	if err := p.pc.SetRemoteDescription(webrtc.SessionDescription{Type: kind, SDP: m.SDP}); err != nil {
-		return err
-	}
-	if kind == webrtc.SDPTypeOffer {
-		a, err := p.pc.CreateAnswer(nil)
+		raw, err := p.link.AcceptOffer([]byte(m.SDP))
 		if err != nil {
 			return err
 		}
-		return p.local(a, "answer")
+		return p.engine.signal(protocol.Signal{Type: "answer", Session: p.sid, SDP: string(raw)})
 	}
-	return nil
+	return p.link.AcceptAnswer([]byte(m.SDP))
 }
-func (p *Peer) setControl(d *webrtc.DataChannel) {
+func (p *Peer) setControl(d *ndlink.DataChannel) {
 	p.mu.Lock()
 	p.control = d
 	p.mu.Unlock()
@@ -862,14 +691,9 @@ func (p *Peer) setControl(d *webrtc.DataChannel) {
 			p.engine.emit(Event{Kind: "peer_status", Session: p.sid, Text: "等待授權"})
 		}
 	})
-	d.OnClose(func() { go p.Close() })
-	d.OnMessage(func(m webrtc.DataChannelMessage) {
-		if !m.IsString {
+	d.OnMessage(func(m ndlink.DataMessage) {
+		if len(m.Data) > 0 && m.Data[0] <= 2 {
 			p.mu.Lock()
-			if len(m.Data) == 0 {
-				p.mu.Unlock()
-				return
-			}
 			switch m.Data[0] {
 			case 0:
 				p.fragments = append([]byte(nil), m.Data[1:]...)
@@ -888,9 +712,6 @@ func (p *Peer) setControl(d *webrtc.DataChannel) {
 			case 2:
 				m.Data = append([]byte(nil), p.fragments...)
 				p.fragments = nil
-			default:
-				p.mu.Unlock()
-				return
 			}
 			p.mu.Unlock()
 		}
@@ -927,14 +748,14 @@ func (p *Peer) send(b []byte) error {
 	d := p.control
 	closed := p.closed
 	p.mu.Unlock()
-	if closed || d == nil || d.ReadyState() != webrtc.DataChannelStateOpen {
+	if closed || d == nil || d.ReadyState() != ndlink.ChannelStateOpen {
 		return fmt.Errorf("通道尚未就緒")
 	}
 	if d.BufferedAmount() > 2*1024*1024 {
 		return fmt.Errorf("通道忙碌")
 	}
 	if len(b) <= 16000 {
-		return d.SendText(string(b))
+		return d.Send(b)
 	}
 	if len(b) > 10*1024*1024 {
 		return fmt.Errorf("message too large")
@@ -950,7 +771,7 @@ func (p *Peer) send(b []byte) error {
 		}
 		deadline := time.Now().Add(5 * time.Second)
 		for d.BufferedAmount() > 128*1024 {
-			if time.Now().After(deadline) || d.ReadyState() != webrtc.DataChannelStateOpen {
+			if time.Now().After(deadline) || d.ReadyState() != ndlink.ChannelStateOpen {
 				return fmt.Errorf("control channel congested")
 			}
 			time.Sleep(5 * time.Millisecond)
@@ -1105,48 +926,19 @@ func (p *Peer) configuredVideoBitrateKbps() int {
 	return 12000
 }
 
-func (p *Peer) selectVideoPath(pair *webrtc.ICECandidatePair) {
-	direct := pair != nil && pair.Local != nil && pair.Remote != nil
-	if direct {
-		for _, c := range []*webrtc.ICECandidate{pair.Local, pair.Remote} {
-			if c.Typ == webrtc.ICECandidateTypeRelay || c.Address == "198.18.0.1" || c.Address == "198.18.0.2" {
-				direct = false
-			}
-		}
-	}
-	p.directVideoPath.Store(direct)
-}
-
 func (p *Peer) WriteMessage(kind int, b []byte) error {
 	if kind == desktop.MessageVideo {
 		if len(b) < 6 {
 			return nil
 		}
-		streamtrace.Emit(streamtrace.Event{Stage: "transport.source_frame", Object: p.traceObject(), Frame: uint64(binary.BigEndian.Uint32(b[1:5])), Value: int64(len(b) - 5), Result: int64(b[0])})
-		done := streamtrace.Span("transport.write_sample", p.traceObject(), uint64(binary.BigEndian.Uint32(b[1:5])))
+		frameIdx := binary.BigEndian.Uint32(b[1:5])
+		streamtrace.Emit(streamtrace.Event{Stage: "transport.source_frame", Object: p.traceObject(), Frame: uint64(frameIdx), Value: int64(len(b) - 5), Result: int64(b[0])})
+		done := streamtrace.Span("transport.write_sample", p.traceObject(), uint64(frameIdx))
 		p.videoBusy.Add(1)
-		if q, ok := p.relayMux.(*mediaMux); ok {
-			release := q.gate.Reserve()
-			defer release()
-		}
 		p.videoWrite.Lock()
 		defer func() { p.videoBusy.Add(-1); p.bulk.signal() }()
-		if p.packetizer == nil {
-			p.packetizer = rtp.NewPacketizer(1200, 0, 0, &codecs.H264Payloader{}, rtp.NewRandomSequencer(), 90000)
-		}
-		packets := p.packetizer.Packetize(b[5:], 0)
-		if !p.videoClock.initialized && len(packets) > 0 {
-			p.videoClock.origin = packets[0].Timestamp
-		}
-		stamp := p.videoClock.timestamp(binary.BigEndian.Uint32(b[1:5]))
-		var err error
-		for _, packet := range packets {
-			packet.Timestamp = stamp
-			if writeErr := p.track.WriteRTP(packet); writeErr != nil {
-				err = writeErr
-				break
-			}
-		}
+		stamp := p.videoClock.timestamp(frameIdx)
+		err := p.link.WriteVideo(b[5:], stamp, b[0] != 0)
 		p.videoWrite.Unlock()
 		result := int64(0)
 		if err != nil {
@@ -1200,11 +992,11 @@ func (p *Peer) Close() error {
 			recv.close()
 		}
 		p.engine.signal(protocol.Signal{Type: "close", Session: p.sid})
-		if p.pc != nil {
-			p.pc.Close()
+		if p.link != nil {
+			_ = p.link.Close()
 		}
-		if p.relayMux != nil {
-			p.relayMux.Close()
+		if p.relaySocket != nil {
+			_ = p.relaySocket.Close()
 		}
 		if c != nil && p.engine.host.Load() != nil {
 			p.engine.host.Load().Detach(c)

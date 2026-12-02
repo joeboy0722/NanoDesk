@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pion/webrtc/v4"
+	"kvm/app/ndlink"
 	"kvm/core/auth"
 	"kvm/core/capture"
 	"kvm/core/desktop"
@@ -113,7 +113,7 @@ func TestAutomationShellNetworkLossAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	token, _ := host.host.Load().AutomationCredential(right.client)
-	right.pc.Close()
+	_ = right.link.Close()
 	deadline := time.Now().Add(6 * time.Second)
 	for {
 		value, err := host.shell.output(right.automationOwner, started.ID, 0)
@@ -299,36 +299,27 @@ func automationPair(t *testing.T) (*Engine, *Engine, *Peer, *Peer, context.Conte
 	}
 	rightE.host.Store(h)
 	makePeer := func(e *Engine, caller bool) *Peer {
-		pc, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+		link, err := ndlink.NewSession(ndlink.SessionConfig{Caller: caller, AllowDirect: true})
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { pc.Close() })
-		p := &Peer{sid: "fixed", automationOwner: "stable-public-key", engine: e, pc: pc, caller: caller}
+		t.Cleanup(func() { _ = link.Close() })
+		p := &Peer{sid: "fixed", automationOwner: "stable-public-key", engine: e, link: link, caller: caller}
 		e.peers[p.sid] = p
 		return p
 	}
 	left, right := makePeer(leftE, true), makePeer(rightE, false)
 	opened := make(chan struct{}, 6)
-	right.pc.OnDataChannel(func(d *webrtc.DataChannel) {
-		if d.Label() == "control" {
-			right.setControl(d)
-		} else {
-			right.setAutomationChannel(d)
+	for _, p := range []*Peer{left, right} {
+		d := p.link.Channel("control")
+		p.setControl(d)
+		d.OnOpen(func() { opened <- struct{}{} })
+		if err = p.openAutomationChannels(); err != nil {
+			t.Fatal(err)
 		}
-		d.OnOpen(func() { opened <- struct{}{} })
-	})
-	d, err := left.pc.CreateDataChannel("control", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	left.setControl(d)
-	d.OnOpen(func() { opened <- struct{}{} })
-	if err = left.openAutomationChannels(); err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range []*webrtc.DataChannel{left.automation.channel, left.automation.stop} {
-		d.OnOpen(func() { opened <- struct{}{} })
+		for _, ad := range []*ndlink.DataChannel{p.automation.channel, p.automation.stop} {
+			ad.OnOpen(func() { opened <- struct{}{} })
+		}
 	}
 	check := func(err error) {
 		t.Helper()
@@ -336,24 +327,11 @@ func automationPair(t *testing.T) (*Engine, *Engine, *Peer, *Peer, context.Conte
 			t.Fatal(err)
 		}
 	}
-	setLocal := func(pc *webrtc.PeerConnection, desc webrtc.SessionDescription) {
-		t.Helper()
-		ready := webrtc.GatheringCompletePromise(pc)
-		check(pc.SetLocalDescription(desc))
-		select {
-		case <-ready:
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
-	}
-	offer, err := left.pc.CreateOffer(nil)
+	offer, err := left.link.CreateOffer()
 	check(err)
-	setLocal(left.pc, offer)
-	check(right.pc.SetRemoteDescription(*left.pc.LocalDescription()))
-	answer, err := right.pc.CreateAnswer(nil)
+	answer, err := right.link.AcceptOffer(offer)
 	check(err)
-	setLocal(right.pc, answer)
-	check(left.pc.SetRemoteDescription(*right.pc.LocalDescription()))
+	check(left.link.AcceptAnswer(answer))
 	for range 6 {
 		select {
 		case <-opened:
