@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"kvm/app/engine"
 	"kvm/core/desktop"
 )
@@ -63,29 +62,23 @@ type keyArgs struct {
 	Down bool   `json:"down"`
 }
 
-func tool[In any](s *mcp.Server, e *Endpoint, name, description string, fn func(context.Context, In) (*mcp.CallToolResult, error)) {
-	mcp.AddTool[In, any](s, &mcp.Tool{Name: name, Description: description}, func(ctx context.Context, _ *mcp.CallToolRequest, args In) (*mcp.CallToolResult, any, error) {
-		result, err := fn(ctx, args)
-		if err != nil {
-			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil, nil
-		}
-		return result, nil, nil
-	})
+func tool[In any](s *mcpServer, e *Endpoint, name, description string, fn func(context.Context, In) (*toolResult, error)) {
+	addTool(s, name, description, fn)
 }
-func result(v any) *mcp.CallToolResult {
+func result(v any) *toolResult {
 	data, _ := json.Marshal(v)
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}
+	return &toolResult{Content: []toolContent{textContent(string(data))}}
 }
-func (e *Endpoint) input(ctx context.Context, ref string, ops []desktop.AutomationInput) (*mcp.CallToolResult, error) {
+func (e *Endpoint) input(ctx context.Context, ref string, ops []desktop.AutomationInput) (*toolResult, error) {
 	raw, err := e.call(ctx, 2, "input", map[string]any{"frame_ref": ref, "ops": ops})
 	if err != nil {
 		return nil, err
 	}
 	return result(raw), nil
 }
-func (e *Endpoint) tools(s *mcp.Server) {
+func (e *Endpoint) tools(s *mcpServer) {
 	for _, direction := range []string{"upload", "download"} {
-		tool(s, e, direction, "Start an asynchronous file/folder transfer. Full control required. Absolute source_path and FINAL destination_path; no automatic basename append. Existing file conflicts unless overwrite=true; existing folder conflicts unless merge=true. Merge does not imply overwrite. Pause preserves progress, cancel removes only incomplete files.", func(ctx context.Context, a engine.TransferArgs) (*mcp.CallToolResult, error) {
+		tool(s, e, direction, "Start an asynchronous file/folder transfer. Full control required. Absolute source_path and FINAL destination_path; no automatic basename append. Existing file conflicts unless overwrite=true; existing folder conflicts unless merge=true. Merge does not imply overwrite. Pause preserves progress, cancel removes only incomplete files.", func(ctx context.Context, a engine.TransferArgs) (*toolResult, error) {
 			a.Download = direction == "download"
 			raw, err := e.invoke(ctx, 3, func(ctx context.Context, grant string, generation uint64) (json.RawMessage, error) {
 				info, err := e.cfg.Remote.AutomationCall(ctx, e.cfg.Session, grant, generation, "info", nil)
@@ -111,7 +104,7 @@ func (e *Endpoint) tools(s *mcp.Server) {
 	for _, action := range []string{"status", "pause", "resume", "cancel"} {
 		tool(s, e, "transfer_"+action, "Manage a file transfer by transfer_id. Requires full control and a current human AI grant. Pause preserves partial files; cancel clears incomplete data and checkpoint, completed files remain.", func(ctx context.Context, a struct {
 			ID string `json:"transfer_id"`
-		}) (*mcp.CallToolResult, error) {
+		}) (*toolResult, error) {
 			raw, err := e.invoke(ctx, 3, func(ctx context.Context, grant string, generation uint64) (json.RawMessage, error) {
 				info, err := e.cfg.Remote.AutomationCall(ctx, e.cfg.Session, grant, generation, "info", nil)
 				if err != nil {
@@ -133,30 +126,30 @@ func (e *Endpoint) tools(s *mcp.Server) {
 			return result(raw), nil
 		})
 	}
-	tool(s, e, "powershell_execute", "Start a script in the persistent remote PowerShell runspace. Full control required. Returns job_id immediately. Cwd, variables and modules persist. One running script per remote identity. Network loss keeps the job running; permission revocation stops it.", func(ctx context.Context, a shellArgs) (*mcp.CallToolResult, error) {
+	tool(s, e, "powershell_execute", "Start a script in the persistent remote PowerShell runspace. Full control required. Returns job_id immediately. Cwd, variables and modules persist. One running script per remote identity. Network loss keeps the job running; permission revocation stops it.", func(ctx context.Context, a shellArgs) (*toolResult, error) {
 		raw, err := e.call(ctx, 3, "shell_execute", a)
 		if err != nil {
 			return nil, err
 		}
 		return result(raw), nil
 	})
-	tool(s, e, "powershell_output", "Read bounded job output after cursor. Requires full control and a current human AI grant, including after reconnect. script_success and native_exit_code are separate; null native exit means no native exit was recorded in this script.", func(ctx context.Context, a shellOutputArgs) (*mcp.CallToolResult, error) {
+	tool(s, e, "powershell_output", "Read bounded job output after cursor. Requires full control and a current human AI grant, including after reconnect. script_success and native_exit_code are separate; null native exit means no native exit was recorded in this script.", func(ctx context.Context, a shellOutputArgs) (*toolResult, error) {
 		raw, err := e.call(ctx, 3, "shell_output", a)
 		if err != nil {
 			return nil, err
 		}
 		return result(raw), nil
 	})
-	tool(s, e, "powershell_cancel", "Stop a running PowerShell job and its child processes. Cancelling resets persistent shell state. Full control and an active human AI grant required.", func(ctx context.Context, a jobArgs) (*mcp.CallToolResult, error) {
+	tool(s, e, "powershell_cancel", "Stop a running PowerShell job and its child processes. Cancelling resets persistent shell state. Full control and an active human AI grant required.", func(ctx context.Context, a jobArgs) (*toolResult, error) {
 		raw, err := e.call(ctx, 3, "shell_cancel", a)
 		if err != nil {
 			return nil, err
 		}
 		return result(raw), nil
 	})
-	tool(s, e, "get_control_state", "Get this fixed remote's authorization state. Available after human stop.", func(ctx context.Context, a empty) (*mcp.CallToolResult, error) { return result(e.State()), nil })
-	tool(s, e, "request_control", "Ask the human to authorize this fixed remote. A pending request is not permission; wait for active state. Human confirmation is always required, including after Esc.", func(ctx context.Context, a empty) (*mcp.CallToolResult, error) { return result(e.Request()), nil })
-	tool(s, e, "release_control", "Release AI control and inputs. Screenshots and job queries also stop; existing background jobs continue.", func(ctx context.Context, a empty) (*mcp.CallToolResult, error) {
+	tool(s, e, "get_control_state", "Get this fixed remote's authorization state. Available after human stop.", func(ctx context.Context, a empty) (*toolResult, error) { return result(e.State()), nil })
+	tool(s, e, "request_control", "Ask the human to authorize this fixed remote. A pending request is not permission; wait for active state. Human confirmation is always required, including after Esc.", func(ctx context.Context, a empty) (*toolResult, error) { return result(e.Request()), nil })
+	tool(s, e, "release_control", "Release AI control and inputs. Screenshots and job queries also stop; existing background jobs continue.", func(ctx context.Context, a empty) (*toolResult, error) {
 		if state := e.State(); state.Status != "active" {
 			return nil, controlFailure(state)
 		}
@@ -164,7 +157,7 @@ func (e *Endpoint) tools(s *mcp.Server) {
 		return result(e.State()), nil
 	})
 	for _, entry := range []struct{ name, action, desc string }{{"get_remote_info", "info", "Read host name, actual permission and monitors for this fixed remote."}, {"list_monitors", "monitors", "List monitors without changing the human video stream. Use returned index in capture_screen."}} {
-		tool(s, e, entry.name, entry.desc, func(ctx context.Context, a empty) (*mcp.CallToolResult, error) {
+		tool(s, e, entry.name, entry.desc, func(ctx context.Context, a empty) (*toolResult, error) {
 			raw, err := e.call(ctx, 1, entry.action, nil)
 			if err != nil {
 				return nil, err
@@ -172,7 +165,7 @@ func (e *Endpoint) tools(s *mcp.Server) {
 			return result(raw), nil
 		})
 	}
-	tool(s, e, "capture_screen", "Capture one selected monitor without switching the video stream. Returns PNG and frame_ref. Mouse coordinates use the returned image dimensions. Refresh expired or stale frame references.", func(ctx context.Context, a frameArgs) (*mcp.CallToolResult, error) {
+	tool(s, e, "capture_screen", "Capture one selected monitor without switching the video stream. Returns PNG and frame_ref. Mouse coordinates use the returned image dimensions. Refresh expired or stale frame references.", func(ctx context.Context, a frameArgs) (*toolResult, error) {
 		raw, err := e.call(ctx, 1, "capture", a)
 		if err != nil {
 			return nil, err
@@ -187,13 +180,13 @@ func (e *Endpoint) tools(s *mcp.Server) {
 		}
 		delete(value, "image")
 		r := result(value)
-		r.Content = append(r.Content, &mcp.ImageContent{Data: image, MIMEType: "image/png"})
+		r.Content = append(r.Content, imageContent(image, "image/png"))
 		return r, nil
 	})
-	tool(s, e, "mouse_move", "Move to a pixel on the screenshot identified by frame_ref.", func(ctx context.Context, a moveArgs) (*mcp.CallToolResult, error) {
+	tool(s, e, "mouse_move", "Move to a pixel on the screenshot identified by frame_ref.", func(ctx context.Context, a moveArgs) (*toolResult, error) {
 		return e.input(ctx, a.FrameRef, []desktop.AutomationInput{{Kind: "move", X: a.X, Y: a.Y}})
 	})
-	tool(s, e, "mouse_click", "Move and click the specified screenshot pixel. count defaults to 1, maximum 2.", func(ctx context.Context, a clickArgs) (*mcp.CallToolResult, error) {
+	tool(s, e, "mouse_click", "Move and click the specified screenshot pixel. count defaults to 1, maximum 2.", func(ctx context.Context, a clickArgs) (*toolResult, error) {
 		if a.Count == 0 {
 			a.Count = 1
 		}
@@ -206,13 +199,13 @@ func (e *Endpoint) tools(s *mcp.Server) {
 		}
 		return e.input(ctx, a.FrameRef, ops)
 	})
-	tool(s, e, "mouse_button", "Hold or release a button at the existing cursor. Use release_inputs to recover held input.", func(ctx context.Context, a buttonArgs) (*mcp.CallToolResult, error) {
+	tool(s, e, "mouse_button", "Hold or release a button at the existing cursor. Use release_inputs to recover held input.", func(ctx context.Context, a buttonArgs) (*toolResult, error) {
 		return e.input(ctx, "", []desktop.AutomationInput{{Kind: "button", Button: a.Button, Down: a.Down}})
 	})
-	tool(s, e, "mouse_scroll", "Scroll at the current cursor; delta units are Windows wheel units (120 per notch).", func(ctx context.Context, a scrollArgs) (*mcp.CallToolResult, error) {
+	tool(s, e, "mouse_scroll", "Scroll at the current cursor; delta units are Windows wheel units (120 per notch).", func(ctx context.Context, a scrollArgs) (*toolResult, error) {
 		return e.input(ctx, "", []desktop.AutomationInput{{Kind: "scroll", DeltaX: a.DeltaX, DeltaY: a.DeltaY}})
 	})
-	tool(s, e, "mouse_drag", "Drag along 2 to 120 screenshot pixel points, then release the button.", func(ctx context.Context, a dragArgs) (*mcp.CallToolResult, error) {
+	tool(s, e, "mouse_drag", "Drag along 2 to 120 screenshot pixel points, then release the button.", func(ctx context.Context, a dragArgs) (*toolResult, error) {
 		if len(a.Points) < 2 || len(a.Points) > 120 {
 			return nil, fmt.Errorf("INVALID_POINTS")
 		}
@@ -223,7 +216,7 @@ func (e *Endpoint) tools(s *mcp.Server) {
 		ops = append(ops, desktop.AutomationInput{Kind: "button", Button: a.Button})
 		return e.input(ctx, a.FrameRef, ops)
 	})
-	tool(s, e, "keyboard_type", "Type Unicode text directly on the remote. At most 8192 characters per call.", func(ctx context.Context, a typeArgs) (*mcp.CallToolResult, error) {
+	tool(s, e, "keyboard_type", "Type Unicode text directly on the remote. At most 8192 characters per call.", func(ctx context.Context, a typeArgs) (*toolResult, error) {
 		chars := []rune(a.Text)
 		if len(chars) == 0 || len(chars) > 8192 {
 			return nil, fmt.Errorf("INVALID_TEXT_LENGTH")
@@ -236,7 +229,7 @@ func (e *Endpoint) tools(s *mcp.Server) {
 		}
 		return e.input(ctx, "", ops)
 	})
-	tool(s, e, "keyboard_press", "Press a key or chord and release in reverse order. Use DOM key codes. Escape is sent to the remote and does not stop local AI control.", func(ctx context.Context, a keysArgs) (*mcp.CallToolResult, error) {
+	tool(s, e, "keyboard_press", "Press a key or chord and release in reverse order. Use DOM key codes. Escape is sent to the remote and does not stop local AI control.", func(ctx context.Context, a keysArgs) (*toolResult, error) {
 		if len(a.Keys) == 0 || len(a.Keys) > 16 {
 			return nil, fmt.Errorf("INVALID_KEYS")
 		}
@@ -270,10 +263,10 @@ func (e *Endpoint) tools(s *mcp.Server) {
 		}
 		return e.input(ctx, "", ops)
 	})
-	tool(s, e, "keyboard_key", "Hold or release a single DOM physical key. Paired calls must release held keys.", func(ctx context.Context, a keyArgs) (*mcp.CallToolResult, error) {
+	tool(s, e, "keyboard_key", "Hold or release a single DOM physical key. Paired calls must release held keys.", func(ctx context.Context, a keyArgs) (*toolResult, error) {
 		return e.input(ctx, "", []desktop.AutomationInput{{Kind: "key", Key: a.Key, Down: a.Down}})
 	})
-	tool(s, e, "release_inputs", "Release all keys and mouse buttons owned by this AI grant.", func(ctx context.Context, a empty) (*mcp.CallToolResult, error) {
+	tool(s, e, "release_inputs", "Release all keys and mouse buttons owned by this AI grant.", func(ctx context.Context, a empty) (*toolResult, error) {
 		raw, err := e.call(ctx, 2, "release", nil)
 		if err != nil {
 			return nil, err

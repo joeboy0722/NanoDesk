@@ -3,7 +3,6 @@ package securedesktop
 import (
 	"context"
 	"encoding/binary"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"golang.org/x/sys/windows"
@@ -19,36 +18,35 @@ import (
 )
 
 type taskPrincipal struct {
-	ID       string `xml:"id,attr"`
-	User     string `xml:"UserId"`
-	Logon    string `xml:"LogonType"`
-	RunLevel string `xml:"RunLevel"`
+	ID       string
+	User     string
+	Logon    string
+	RunLevel string
 }
 type startupTask struct {
-	XMLName   xml.Name `xml:"Task"`
-	Namespace string   `xml:"xmlns,attr"`
-	Version   string   `xml:"version,attr"`
+	Namespace string
+	Version   string
 	Trigger   struct {
-		Enabled bool   `xml:"Enabled"`
-		User    string `xml:"UserId"`
-	} `xml:"Triggers>LogonTrigger"`
-	Principal taskPrincipal `xml:"Principals>Principal"`
+		Enabled bool
+		User    string
+	}
+	Principal taskPrincipal
 	Settings  struct {
-		Instances       string `xml:"MultipleInstancesPolicy"`
-		DisallowBattery bool   `xml:"DisallowStartIfOnBatteries"`
-		StopBattery     bool   `xml:"StopIfGoingOnBatteries"`
-		Available       bool   `xml:"StartWhenAvailable"`
-		Enabled         bool   `xml:"Enabled"`
-		Limit           string `xml:"ExecutionTimeLimit"`
-	} `xml:"Settings"`
+		Instances       string
+		DisallowBattery bool
+		StopBattery     bool
+		Available       bool
+		Enabled         bool
+		Limit           string
+	}
 	Actions struct {
-		Context string `xml:"Context,attr"`
+		Context string
 		Exec    struct {
-			Command   string `xml:"Command"`
-			Arguments string `xml:"Arguments"`
-			Directory string `xml:"WorkingDirectory"`
-		} `xml:"Exec"`
-	} `xml:"Actions"`
+			Command   string
+			Arguments string
+			Directory string
+		}
+	}
 }
 
 func startupSID() (string, error) {
@@ -63,22 +61,65 @@ func startupSID() (string, error) {
 	}
 	return user.User.Sid.String(), nil
 }
+func escapeXML(s string) string {
+	r := strings.NewReplacer(
+		"&", "&amp;",
+		"<", "&lt;",
+		">", "&gt;",
+		`"`, "&quot;",
+		"'", "&apos;",
+	)
+	return r.Replace(s)
+}
+
+func unescapeXML(s string) string {
+	r := strings.NewReplacer(
+		"&quot;", `"`,
+		"&apos;", "'",
+		"&lt;", "<",
+		"&gt;", ">",
+		"&amp;", "&",
+	)
+	return r.Replace(s)
+}
+
 func taskXML(path, sid string) ([]byte, error) {
-	t := startupTask{Namespace: "http://schemas.microsoft.com/windows/2004/02/mit/task", Version: "1.2"}
-	t.Trigger.Enabled, t.Trigger.User = true, sid
-	t.Principal = taskPrincipal{ID: "NanoDeskUser", User: sid, Logon: "InteractiveToken", RunLevel: "HighestAvailable"}
-	t.Settings.Instances, t.Settings.Available, t.Settings.Enabled, t.Settings.Limit = "IgnoreNew", true, true, "PT0S"
-	t.Actions.Context = "NanoDeskUser"
-	t.Actions.Exec.Command = path
-	t.Actions.Exec.Arguments = "--autostart"
-	t.Actions.Exec.Directory = filepath.Dir(path)
-	b, err := xml.MarshalIndent(t, "", "  ")
-	if err != nil {
-		return nil, err
-	}
+	dir := escapeXML(filepath.Dir(path))
+	cmd := escapeXML(path)
+	user := escapeXML(sid)
 	// Task Scheduler consumes XML as UTF-16. Keep the file BOM, its XML
 	// declaration, and the BSTR used by Windows' parser in agreement.
-	text := strings.Replace(string(xml.Header), "UTF-8", "UTF-16", 1) + string(b)
+	text := `<?xml version="1.0" encoding="UTF-16"?>` + "\n" +
+		`<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task" version="1.2">` + "\n" +
+		`  <Triggers>` + "\n" +
+		`    <LogonTrigger>` + "\n" +
+		`      <Enabled>true</Enabled>` + "\n" +
+		`      <UserId>` + user + `</UserId>` + "\n" +
+		`    </LogonTrigger>` + "\n" +
+		`  </Triggers>` + "\n" +
+		`  <Principals>` + "\n" +
+		`    <Principal id="NanoDeskUser">` + "\n" +
+		`      <UserId>` + user + `</UserId>` + "\n" +
+		`      <LogonType>InteractiveToken</LogonType>` + "\n" +
+		`      <RunLevel>HighestAvailable</RunLevel>` + "\n" +
+		`    </Principal>` + "\n" +
+		`  </Principals>` + "\n" +
+		`  <Settings>` + "\n" +
+		`    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>` + "\n" +
+		`    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>` + "\n" +
+		`    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>` + "\n" +
+		`    <StartWhenAvailable>true</StartWhenAvailable>` + "\n" +
+		`    <Enabled>true</Enabled>` + "\n" +
+		`    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>` + "\n" +
+		`  </Settings>` + "\n" +
+		`  <Actions Context="NanoDeskUser">` + "\n" +
+		`    <Exec>` + "\n" +
+		`      <Command>` + cmd + `</Command>` + "\n" +
+		`      <Arguments>--autostart</Arguments>` + "\n" +
+		`      <WorkingDirectory>` + dir + `</WorkingDirectory>` + "\n" +
+		`    </Exec>` + "\n" +
+		`  </Actions>` + "\n" +
+		`</Task>`
 	units := utf16.Encode([]rune(text))
 	data := make([]byte, 2+len(units)*2)
 	data[0], data[1] = 0xff, 0xfe
@@ -168,20 +209,90 @@ func taskXMLText(data []byte) (string, error) {
 	}
 	return string(data), nil
 }
+func xmlSection(doc, tag string) (string, bool) {
+	openPrefix := "<" + tag
+	start := strings.Index(doc, openPrefix)
+	if start < 0 {
+		return "", false
+	}
+	rest := doc[start+len(openPrefix):]
+	if rest == "" || (rest[0] != '>' && rest[0] != ' ' && rest[0] != '\t' && rest[0] != '\r' && rest[0] != '\n') {
+		return "", false
+	}
+	gt := strings.IndexByte(rest, '>')
+	if gt < 0 {
+		return "", false
+	}
+	if gt > 0 && rest[gt-1] == '/' {
+		return "", true
+	}
+	body := rest[gt+1:]
+	closeTag := "</" + tag + ">"
+	end := strings.Index(body, closeTag)
+	if end < 0 {
+		return "", false
+	}
+	return body[:end], true
+}
+
+func xmlTagText(doc, tag string) (string, bool) {
+	s, ok := xmlSection(doc, tag)
+	if !ok {
+		return "", false
+	}
+	return unescapeXML(strings.TrimSpace(s)), true
+}
+
+func xmlBool(doc, tag string, def bool) bool {
+	v, ok := xmlTagText(doc, tag)
+	if !ok {
+		return def
+	}
+	return strings.EqualFold(v, "true") || v == "1"
+}
+
 func decodeTask(data []byte) (startupTask, error) {
 	text, err := taskXMLText(data)
 	if err != nil {
 		return startupTask{}, err
 	}
-	text = strings.ReplaceAll(text, `encoding="UTF-16"`, `encoding="UTF-8"`)
-	text = strings.ReplaceAll(text, `encoding="utf-16"`, `encoding="utf-8"`)
+	if !strings.Contains(text, "<Task") {
+		return startupTask{}, fmt.Errorf("invalid task XML")
+	}
 	var task startupTask
 	// Task Scheduler omits default-valued elements when exporting XML.
 	// Enabled defaults to true for both a task and its logon trigger.
 	task.Settings.Enabled = true
 	task.Trigger.Enabled = true
-	err = xml.Unmarshal([]byte(text), &task)
-	return task, err
+	if triggers, ok := xmlSection(text, "Triggers"); ok {
+		if logon, ok := xmlSection(triggers, "LogonTrigger"); ok {
+			task.Trigger.Enabled = xmlBool(logon, "Enabled", true)
+			task.Trigger.User, _ = xmlTagText(logon, "UserId")
+		}
+	}
+	if principals, ok := xmlSection(text, "Principals"); ok {
+		if principal, ok := xmlSection(principals, "Principal"); ok {
+			task.Principal.User, _ = xmlTagText(principal, "UserId")
+			task.Principal.Logon, _ = xmlTagText(principal, "LogonType")
+			task.Principal.RunLevel, _ = xmlTagText(principal, "RunLevel")
+		}
+	}
+	if settings, ok := xmlSection(text, "Settings"); ok {
+		task.Settings.Instances, _ = xmlTagText(settings, "MultipleInstancesPolicy")
+		task.Settings.DisallowBattery = xmlBool(settings, "DisallowStartIfOnBatteries", false)
+		task.Settings.StopBattery = xmlBool(settings, "StopIfGoingOnBatteries", false)
+		task.Settings.Available = xmlBool(settings, "StartWhenAvailable", false)
+		task.Settings.Enabled = xmlBool(settings, "Enabled", true)
+		task.Settings.Limit, _ = xmlTagText(settings, "ExecutionTimeLimit")
+	}
+	if actions, ok := xmlSection(text, "Actions"); ok {
+		if execSec, ok := xmlSection(actions, "Exec"); ok {
+			task.Actions.Exec.Command, _ = xmlTagText(execSec, "Command")
+			task.Actions.Exec.Arguments, _ = xmlTagText(execSec, "Arguments")
+			task.Actions.Exec.Directory, _ = xmlTagText(execSec, "WorkingDirectory")
+		}
+	}
+	return task, nil
 }
 func ownTask(task startupTask, path, sid string) bool {
 	return strings.EqualFold(task.Actions.Exec.Command, path) && task.Actions.Exec.Arguments == "--autostart" && task.Principal.User == sid

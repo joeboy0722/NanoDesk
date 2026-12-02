@@ -1,6 +1,7 @@
 package encoder
 
 /*
+#cgo CXXFLAGS: -Os -fno-rtti
 #cgo LDFLAGS: -static -static-libgcc -static-libstdc++ -lmfplat -lmfreadwrite -lmfuuid -lole32 -loleaut32
 #include "h264_encoder.h"
 #include <stdlib.h>

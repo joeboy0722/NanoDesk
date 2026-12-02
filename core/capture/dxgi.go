@@ -1,6 +1,7 @@
 package capture
 
 /*
+#cgo CXXFLAGS: -Os -fno-rtti
 #cgo LDFLAGS: -static -static-libgcc -static-libstdc++ -ld3d11 -ldxgi
 #include "dxgi_capture.h"
 #include <stdlib.h>

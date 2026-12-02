@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"kvm/app/engine"
 )
 
@@ -91,10 +90,9 @@ func Open(cfg Config) (*Endpoint, error) {
 	}
 	ep := &Endpoint{cfg: cfg, listener: listener, Token: randomID(), done: make(chan struct{}), httpSlots: make(chan struct{}, 16), state: State{Status: "waiting", RemoteID: cfg.RemoteID, Role: hello.Role}}
 	ep.URL = "http://" + listener.Addr().String() + "/mcp"
-	srv := mcp.NewServer(&mcp.Implementation{Name: "NanoDesk-" + cfg.RemoteID, Version: "0.1.1"}, nil)
+	srv := newMCPServer("NanoDesk-"+cfg.RemoteID, "0.1.1")
 	ep.tools(srv)
-	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
-	ep.server = &http.Server{Handler: ep.protect(handler), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	ep.server = &http.Server{Handler: ep.protect(srv), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	go func() { _ = ep.server.Serve(listener) }()
 	go ep.heartbeat()
 	ep.changed()
