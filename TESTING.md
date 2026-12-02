@@ -1,5 +1,19 @@
 # NanoDesk 驗證記錄
 
+## 2026-12-02 全螢幕浮動工具列修正
+
+- 工具列改放入獨立 `NDToolbar` 容器，顯示在 viewport 上方；全螢幕的 viewport 始終填滿遠端視窗，工具列展開或收起都不改變畫面大小、比例或位置。一般視窗維持工具列占用上方空間。按鈕通知由容器轉送至原工作階段處理，AI 邊框仍位於工具列與畫面上方。
+- `go test -buildvcs=false ./app/native`、`go vet -buildvcs=false ./app/native` 通過。互動桌面執行 `./tools/test-native-ui.ps1` 通過（3.43 秒），新增比對工具列顯示／隱藏時 viewport 與 canvas 的完整螢幕座標及尺寸相同，並確認工具列排序在 viewport 上方、還原一般視窗後恢復預留工具列空間。
+- 建置輸出為 `NanoDesk-App-UI-Overlay.exe`。測試使用合成工作階段，雙機串流目視驗收仍待確認。
+
+## 2026-12-02 全螢幕工具列與 AI 邊框
+
+- 全螢幕預設收起遠端工具列；頂端 3 個縮放像素為展開感應區，離開工具列 650 ms 後收起，選單操作期間保持展開。主視窗與獨立視窗共用此邏輯。
+- AI 邊框改為遠端工作階段最上層的 layered sibling，透過 `UpdateLayeredWindow` 使用預乘 alpha，由外往內以 14 個縮放像素漸透明。相容性 manifest 宣告 Windows 8／10，讓 Windows 支援透明子視窗。相同尺寸會重用圖層內容。
+- `go test -buildvcs=false ./app/native` 通過。互動桌面執行 `./tools/test-native-ui.ps1` 通過 `TestWorkspaceWindows`（3.46 秒），驗證 Windows 成功合成 alpha 圖層、邊框位於 viewport 上方、全螢幕完整使用視窗高度、實際游標頂端展開／移開收合／還原，以及既有人工輸入阻擋和實體 Esc 停止。
+- 測試腳本為 Go 測試執行檔帶入 APP 相同的相容性 manifest，僅將提升權限改為 asInvoker；需可讀取游標的互動桌面，限制沙箱內的 GetCursorPos 無法完成滑鼠感應測試。本次使用合成工作階段，未進行雙機串流目視驗收。
+- 新版建置輸出為 `NanoDesk-App-UI.exe`。
+
 ## 2026-12-01 v0.14.0 發布建置
 
 - 上一版 GitHub release 為 v0.13.0（Beta Preview），本次遞增為 v0.14.0，沿用說明章節與 LICENSE／App／Server／Web 四個附件格式。主 README、APP 手冊與 MCP 操作說明同步更新，正式 APP 名稱恢復 `NanoDesk-App.exe`。

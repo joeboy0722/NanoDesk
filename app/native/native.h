@@ -24,6 +24,8 @@ void ND_KeySupported(int,int);
 void ND_InputTag(uintptr_t);
 int ND_TestKeyboard(int,int,int,uintptr_t);
 void ND_TestInputForeground(uintptr_t);
+void ND_TestFullscreen(const char*);
+int ND_TestMCPBorderReady(const char*);
 int ND_Wallpaper(unsigned char*, int, int);
 void ND_HistoryBegin(void);
 void ND_HistoryAdd(const char*,const char*,const char*,const char*,const unsigned char*,int,int);

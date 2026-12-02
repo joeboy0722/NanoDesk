@@ -10,17 +10,56 @@ static void stopMCP(Remote *r) {
 }
 static LRESULT CALLBACK mcpBorderProc(HWND h,UINT msg,WPARAM w,LPARAM l) {
     if(msg==WM_NCHITTEST) return HTTRANSPARENT;
+    if(msg==WM_MOUSEACTIVATE) return MA_NOACTIVATE;
     if(msg==WM_ERASEBKGND) return 1;
     if(msg==WM_PAINT) {
-        PAINTSTRUCT ps; HDC dc=BeginPaint(h,&ps);RECT rc;GetClientRect(h,&rc);
-        for(int i=0;i<S(8);i++) {
-            int fade=std::min(220,30+i*190/std::max(1,S(8)));
-            HBRUSH b=CreateSolidBrush(RGB(255,215+fade/8,fade));
-            RECT ring={i,i,rc.right-i,rc.bottom-i};FrameRect(dc,&ring,b);DeleteObject(b);
-        }
+        PAINTSTRUCT ps; BeginPaint(h,&ps);
         EndPaint(h,&ps);return 0;
     }
     return DefWindowProcW(h,msg,w,l);
+}
+// A per-pixel alpha layered sibling is composed above the Direct3D viewport.
+// GDI painting on a transparent child can be covered by swap-chain presents.
+static void layoutMCPBorder(Remote *r) {
+    if (!r->mcpBorder || !r->mcpActive) return;
+    RECT rc; GetClientRect(r->hwnd, &rc);
+    int width=rc.right, height=rc.bottom;
+    if(width<=0 || height<=0) return;
+    SetWindowPos(r->mcpBorder,HWND_TOP,0,0,width,height,SWP_NOACTIVATE);
+    if(r->mcpBorderWidth==width && r->mcpBorderHeight==height) return;
+    BITMAPINFO info={};
+    info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth=width; info.bmiHeader.biHeight=-height;
+    info.bmiHeader.biPlanes=1; info.bmiHeader.biBitCount=32;
+    info.bmiHeader.biCompression=BI_RGB;
+    void *bits=nullptr;
+    HDC dc=CreateCompatibleDC(nullptr);
+    HBITMAP bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);
+    if(!bitmap || !bits) { if(bitmap)DeleteObject(bitmap); DeleteDC(dc); return; }
+    HGDIOBJ previous=SelectObject(dc,bitmap);
+    auto pixels=static_cast<unsigned long*>(bits);
+    std::fill(pixels,pixels+size_t(width)*height,0UL);
+    int thickness=std::max(1,S(14));
+    for(int y=0;y<height;y++) {
+        for(int x=0;x<width;x++) {
+            int distance=std::min(std::min(x,width-1-x),std::min(y,height-1-y));
+            if(distance>=thickness) continue;
+            double fade=1.0-double(distance)/thickness;
+            unsigned alpha=unsigned(235*fade*fade);
+            // UpdateLayeredWindow requires premultiplied BGRA.
+            pixels[size_t(y)*width+x]=(alpha<<24)|(alpha<<16)|((196*alpha/255)<<8)|(20*alpha/255);
+        }
+    }
+    POINT origin={0,0}, destination={0,0}; ClientToScreen(r->hwnd,&destination);
+    SIZE size={width,height}; BLENDFUNCTION blend={AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+    if(UpdateLayeredWindow(r->mcpBorder,nullptr,&destination,&size,dc,&origin,0,&blend,ULW_ALPHA)) {
+        r->mcpBorderWidth=width; r->mcpBorderHeight=height;
+    }
+    SelectObject(dc,previous); DeleteObject(bitmap); DeleteDC(dc);
+}
+extern "C" int ND_TestMCPBorderReady(const char *sid) {
+    auto it=remotes.find(sid);
+    return it!=remotes.end() && it->second->mcpBorderWidth>0 && it->second->mcpBorderHeight>0;
 }
 static LRESULT CALLBACK mcpProc(HWND h,UINT msg,WPARAM w,LPARAM l) {
     Remote *r=(Remote*)GetWindowLongPtrW(h,GWLP_USERDATA);
@@ -70,7 +109,7 @@ extern "C" void ND_MCP(const char *sid,const char *connection,const char *status
     auto it=remotes.find(sid);if(it==remotes.end())return;Remote *r=it->second.get();
     r->mcpActive=active!=0;r->mcpEnabled=enabled!=0;r->mcpConnection=wide(connection);r->mcpState=wide(status);
     if(r->mcpActive && !r->mcpBorder){
-        r->mcpBorder=CreateWindowExW(WS_EX_TRANSPARENT,L"NDMCPBorder",L"AI 正在控制",WS_CHILD,0,0,1,1,r->viewport,nullptr,instance,nullptr);
+        r->mcpBorder=CreateWindowExW(WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_NOACTIVATE,L"NDMCPBorder",L"AI 正在控制",WS_CHILD,0,0,1,1,r->hwnd,nullptr,instance,nullptr);
     }
     if(r->mcpBorder){layout(r);ShowWindow(r->mcpBorder,r->mcpActive?SW_SHOWNOACTIVATE:SW_HIDE);}
     if(r->mcpActive){

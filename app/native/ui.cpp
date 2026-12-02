@@ -76,13 +76,15 @@ struct Remote {
     std::wstring phase = L"連線中", route;
     HWND chatWindow = nullptr, chatButton = nullptr;
     HWND infoPanel = nullptr, membersPanel = nullptr;
-    HWND hwnd = nullptr, viewport = nullptr, canvas = nullptr, monitors = nullptr, tooltip = nullptr,
+    HWND hwnd = nullptr, toolbar = nullptr, viewport = nullptr, canvas = nullptr, monitors = nullptr, tooltip = nullptr,
          status = nullptr, password = nullptr, authLabel = nullptr, request = nullptr, login = nullptr;
     std::vector<HWND> tools, screens;
     std::unique_ptr<Decoder> decoder;
     int role = 0;
     unsigned buttonsDown = 0;
     bool active = false, clip = false, laser = false, fullscreen = false;
+    bool toolbarVisible = true;
+    ULONGLONG toolbarLastHover = 0;
     double zoom = 0;
     int scrollX = 0, scrollY = 0, monitorScroll = 0, sourceWidth = 0, sourceHeight = 0;
     RECT restore = {};
@@ -93,6 +95,7 @@ struct Remote {
     bool authenticated = false, ended = false;
     bool mcpActive = false, mcpEnabled = false;
     HWND mcpWindow = nullptr, mcpBorder = nullptr;
+    int mcpBorderWidth = 0, mcpBorderHeight = 0;
     HWND workWindow = nullptr;
     std::vector<std::string> workIDs, workKinds;
     std::wstring mcpConnection, mcpState = L"MCP 尚未啟用";
@@ -109,6 +112,7 @@ static std::vector<Remote *> docked;
 static Remote *selectedRemote = nullptr;
 static Remote *mainFullscreen = nullptr;
 static void layout(Remote *r);
+static void layoutMCPBorder(Remote *r);
 static void layoutHost(HWND host, Remote *r);
 static void layoutSettings();
 static void fullscreen(Remote *r);
@@ -847,6 +851,9 @@ static void layout(Remote *r) {
     int mw = std::max(S(40), w - S(10 * 40 + 34));
     bool overflow = S(int(r->screens.size()) * 40) > mw;
     int header = overflow ? 60 : 40;
+    bool toolbar = !r->fullscreen || r->toolbarVisible || !r->authenticated;
+    SetWindowPos(r->toolbar, HWND_TOP, 0, 0, w, S(header + 36), SWP_NOACTIVATE);
+    ShowWindow(r->toolbar, toolbar ? SW_SHOWNA : SW_HIDE);
     SetWindowPos(r->authLabel, nullptr, S(24), S(110), std::max(1, w - S(48)), S(48), SWP_NOZORDER);
     SetWindowPos(r->request, nullptr, S(24), S(168), S(160), S(36), SWP_NOZORDER);
     SetWindowPos(r->password, nullptr, S(24), S(224), std::max(1, w - S(180)), S(34), SWP_NOZORDER);
@@ -862,7 +869,9 @@ static void layout(Remote *r) {
                      S(8), S(36), S(34), SWP_NOZORDER);
     SetWindowPos(r->status, nullptr, S(12), S(header + 8), w - S(120), S(24), SWP_NOZORDER);
     SetWindowPos(r->chatButton, nullptr, w - S(96), S(header + 5), S(84), S(28), SWP_NOZORDER);
-    SetWindowPos(r->viewport, nullptr, 0, S(header + 36), w, std::max(1, h - S(header + 36)), SWP_NOZORDER);
+    // Fullscreen toolbar overlays the viewport; revealing it never resizes video.
+    int toolbarHeight = r->fullscreen ? 0 : S(header + 36);
+    SetWindowPos(r->viewport, nullptr, 0, toolbarHeight, w, std::max(1, h - toolbarHeight), SWP_NOZORDER);
     RECT vp;
     GetClientRect(r->viewport, &vp);
     int vw = vp.right, vh = vp.bottom, cw = vw, ch = vh;
@@ -881,11 +890,31 @@ static void layout(Remote *r) {
     SetScrollPos(r->viewport, SB_VERT, r->scrollY, TRUE);
     SetWindowPos(r->canvas, nullptr, std::max(0, (vw - cw) / 2) - r->scrollX,
                  std::max(0, (vh - ch) / 2) - r->scrollY, cw, ch, SWP_NOZORDER);
-    if (r->mcpBorder) {
-        SetWindowPos(r->mcpBorder, HWND_TOP, 0, 0, vw, vh, SWP_NOACTIVATE);
-        HRGN outer = CreateRectRgn(0,0,vw,vh), inner = CreateRectRgn(S(8),S(8),std::max(S(8),vw-S(8)),std::max(S(8),vh-S(8)));
-        CombineRgn(outer,outer,inner,RGN_DIFF); DeleteObject(inner);
-        SetWindowRgn(r->mcpBorder,outer,TRUE);
+    layoutMCPBorder(r);
+}
+static void updateFullscreenToolbar(Remote *r) {
+    if (!r->fullscreen || !IsWindowVisible(r->hwnd)) return;
+    POINT at;
+    if (!GetCursorPos(&at)) return;
+    ScreenToClient(r->hwnd, &at);
+    RECT rc; GetClientRect(r->hwnd, &rc);
+    int mw = std::max(S(40), int(rc.right) - S(10 * 40 + 34));
+    int height = S((S(int(r->screens.size()) * 40) > mw ? 60 : 40) + 36);
+    POINT screen = at; ClientToScreen(r->hwnd, &screen);
+    HWND under = WindowFromPoint(screen);
+    bool hover = at.x >= 0 && at.x < rc.right && at.y >= 0 &&
+        at.y < (r->toolbarVisible ? height : S(3)) &&
+        (under == r->hwnd || IsChild(r->hwnd, under));
+    GUITHREADINFO gui = {sizeof(gui)};
+    bool menuOpen = GetGUIThreadInfo(GetCurrentThreadId(), &gui) &&
+        (gui.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE));
+    if (hover || menuOpen) r->toolbarLastHover = GetTickCount64();
+    bool visible = hover || menuOpen ||
+        (r->toolbarVisible && GetTickCount64() - r->toolbarLastHover < 650);
+    if (visible != r->toolbarVisible) {
+        r->toolbarVisible = visible;
+        if (!visible && IsChild(r->hwnd, GetFocus())) SetFocus(r->canvas);
+        layout(r);
     }
 }
 static void chooseCAFile() {
@@ -1225,6 +1254,12 @@ static void openPanel(Remote *r, bool members) {
     ShowWindow(h, SW_SHOW);
 }
 
+static LRESULT CALLBACK toolbarProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    if (LRESULT themed = themeMessage(h, msg, w, l)) return themed;
+    if (msg == WM_COMMAND || msg == WM_DRAWITEM || msg == WM_NOTIFY)
+        return SendMessageW(GetParent(h), msg, w, l);
+    return DefWindowProcW(h, msg, w, l);
+}
 static LRESULT CALLBACK remoteProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if (LRESULT themed = themeMessage(h, msg, w, l))
         return themed;
@@ -1247,6 +1282,7 @@ static LRESULT CALLBACK remoteProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             SetFocus(r->canvas);
         return 0;
     case WM_TIMER:
+        if (w == 2) { updateFullscreenToolbar(r); return 0; }
         if (IsWindowVisible(h) && r->authenticated && !r->ended && GetTickCount64() - r->lastFrame > 4000) {
             SetWindowTextW(r->status, r->sourceReused ? L"來源畫面暫未更新" : L"畫面停滯，正在等待恢復…");
             r->noticeUntil = GetTickCount64();
@@ -1311,6 +1347,7 @@ static LRESULT CALLBACK remoteProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             if (IsWindow(panel))
                 DestroyWindow(panel);
         KillTimer(h, 1);
+        KillTimer(h, 2);
         r->ended = true;
         r->mcpWindow = nullptr;
         r->workWindow = nullptr;
@@ -1387,6 +1424,9 @@ static void fullscreen(Remote *r) {
         MONITORINFO mi = {sizeof(mi)};
         GetMonitorInfoW(MonitorFromWindow(host, MONITOR_DEFAULTTONEAREST), &mi);
         r->fullscreen = true;
+        r->toolbarVisible = false;
+        r->toolbarLastHover = 0;
+        SetTimer(r->hwnd, 2, 100, nullptr);
         if (!r->detached)
             mainFullscreen = r;
         SetWindowLongPtrW(host, GWL_STYLE, r->style & ~WS_OVERLAPPEDWINDOW);
@@ -1395,6 +1435,8 @@ static void fullscreen(Remote *r) {
                      SWP_FRAMECHANGED | SWP_NOZORDER);
     } else {
         r->fullscreen = false;
+        r->toolbarVisible = true;
+        KillTimer(r->hwnd, 2);
         if (mainFullscreen == r)
             mainFullscreen = nullptr;
         SetWindowLongPtrW(host, GWL_STYLE, r->style);
@@ -1410,6 +1452,10 @@ static void fullscreen(Remote *r) {
     }
 }
 
+extern "C" void ND_TestFullscreen(const char *sid) {
+    auto it = remotes.find(sid);
+    if (it != remotes.end()) fullscreen(it->second.get());
+}
 static void dockRemote(Remote *r, int index) {
     HWND oldHost = r->detached;
     if (!oldHost || r->fullscreen || mainFullscreen)
@@ -2063,7 +2109,7 @@ extern "C" int ND_Init() {
         WNDPROC proc;
     };
     Registration classes[] = {{L"NDMain", mainProc},        {L"NDRemote", remoteProc},
-                              {L"NDCanvas", canvasProc},    {L"NDViewport", viewportProc},
+                              {L"NDCanvas", canvasProc},    {L"NDViewport", viewportProc}, {L"NDToolbar", toolbarProc},
                               {L"NDMonitors", monitorProc}, {L"NDApproval", approvalProc},
                               {L"NDPanel", panelProc}, {L"NDDetached", detachedProc},
                               {L"NDInbound", inboundProc}, {L"NDChat", chatProc},
@@ -2232,28 +2278,31 @@ extern "C" void ND_Open(const char *sid, const char *id) {
         return;
     }
     SetWindowLongPtrW(r->hwnd, GWLP_USERDATA, (LONG_PTR)r);
+    r->toolbar = CreateWindowExW(WS_EX_CONTROLPARENT, L"NDToolbar", L"遠端工具列",
+        WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+        0, 0, 1, 1, r->hwnd, nullptr, instance, nullptr);
     r->tooltip =
         CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP, CW_USEDEFAULT,
                         CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, r->hwnd, nullptr, instance, nullptr);
     SendMessageW(r->tooltip, TTM_SETDELAYTIME, TTDT_INITIAL, 500);
     SendMessageW(r->tooltip, TTM_SETMAXTIPWIDTH, 0, 380);
-    r->monitors = control(r->hwnd, L"NDMonitors", L"螢幕選擇", WS_HSCROLL, 200, 8, 8, 360, 38);
+    r->monitors = control(r->toolbar, L"NDMonitors", L"螢幕選擇", WS_HSCROLL, 200, 8, 8, 360, 38);
     SetWindowLongPtrW(r->monitors, GWLP_USERDATA, (LONG_PTR)r);
     const wchar_t *glyphs[] = {L"⛶", L"↔", L"⌨", L"▤", L"⇧", L"✎", L"♟", L"ⓘ", L"⏻"};
     const wchar_t *names[] = {L"縮放與全螢幕", L"主控權", L"快捷鍵",   L"剪貼簿",  L"檔案傳輸",
                               L"協同指示筆",   L"成員",   L"連線資訊", L"中斷連線"};
     for (int i = 0; i < 9; i++) {
-        HWND b = icon(r->hwnd, r->tooltip, 210 + i, glyphs[i], names[i], 400 + i * 40, 8);
+        HWND b = icon(r->toolbar, r->tooltip, 210 + i, glyphs[i], names[i], 400 + i * 40, 8);
         r->tools.push_back(b);
         EnableWindow(b, FALSE);
     }
     EnableWindow(r->tools.back(), TRUE);
-    HWND aiButton = icon(r->hwnd,r->tooltip,229,L"AI",L"MCP AI 控制（預設關閉）",0,8);
+    HWND aiButton = icon(r->toolbar,r->tooltip,229,L"AI",L"MCP AI 控制（預設關閉）",0,8);
     r->tools.insert(r->tools.end()-1,aiButton);
-    r->status = label(r->hwnd, L"正在建立加密連線…", 12, 48, 900, 24);
-    r->chatButton = control(r->hwnd, L"BUTTON", L"對話", WS_TABSTOP, 219, 0, 0, 84, 28);
+    r->status = label(r->toolbar, L"正在建立加密連線…", 12, 48, 900, 24);
+    r->chatButton = control(r->toolbar, L"BUTTON", L"對話", WS_TABSTOP, 219, 0, 0, 84, 28);
     EnableWindow(r->chatButton, FALSE);
-    r->viewport = control(r->hwnd, L"NDViewport", L"遠端桌面", WS_HSCROLL | WS_VSCROLL | WS_CLIPCHILDREN, 220,
+    r->viewport = control(r->hwnd, L"NDViewport", L"遠端桌面", WS_HSCROLL | WS_VSCROLL | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 220,
                           0, 76, 1000, 600);
     SetWindowLongPtrW(r->viewport, GWLP_USERDATA, (LONG_PTR)r);
     r->canvas = control(r->viewport, L"NDCanvas", L"遠端畫面", WS_TABSTOP, 221, 0, 0, 1000, 600);

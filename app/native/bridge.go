@@ -36,7 +36,17 @@ func testKeyboard(vk, flags, scan int, extra uintptr) int {
 	return int(C.ND_TestKeyboard(C.int(vk), C.int(flags), C.int(scan), C.uintptr_t(extra)))
 }
 func testInputForeground(window uintptr) { C.ND_TestInputForeground(C.uintptr_t(window)) }
-func testTray(op int) int                { return int(C.ND_TestTray(C.int(op))) }
+func testFullscreen(sid string) {
+	p := C.CString(sid)
+	defer C.free(unsafe.Pointer(p))
+	C.ND_TestFullscreen(p)
+}
+func testMCPBorderReady(sid string) bool {
+	p := C.CString(sid)
+	defer C.free(unsafe.Pointer(p))
+	return C.ND_TestMCPBorderReady(p) != 0
+}
+func testTray(op int) int { return int(C.ND_TestTray(C.int(op))) }
 func Poll() (Event, int) {
 	var v C.NDEvent
 	done := streamtrace.Span("ui.poll", 0, 0)

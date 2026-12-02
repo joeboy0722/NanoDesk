@@ -276,8 +276,18 @@ func TestWorkspaceWindows(t *testing.T) {
 	}
 	drainInput()
 	MCP("first", "", "active", true, true, false)
-	if border := classWindow(viewport, "NDMCPBorder"); border == 0 || call("IsWindowVisible", border) == 0 {
+	border := classWindow(original, "NDMCPBorder")
+	if border == 0 || call("IsWindowVisible", border) == 0 {
 		t.Fatal("AI control border missing")
+	}
+	if !testMCPBorderReady("first") {
+		t.Fatal("Windows failed to compose the AI alpha overlay")
+	}
+	if call("GetWindowLongW", border, ^uintptr(19))&0x80000 == 0 {
+		t.Fatal("AI control border must use per-pixel layered composition")
+	}
+	if call("GetWindow", original, 5) != border {
+		t.Fatal("AI control border is behind the remote viewport")
 	}
 	testKeyboard(0x41, 0, 0, 0)
 	message(canvas, 0x201, 1, mousePoint(10, 10))
@@ -305,6 +315,65 @@ func TestWorkspaceWindows(t *testing.T) {
 		t.Fatalf("Esc stop events %d", stops)
 	}
 	MCP("first", "", "waiting", false, false, false)
+	// Fullscreen must reclaim the toolbar area and reveal it at the top edge.
+	var cursor struct{ x, y int32 }
+	call("GetCursorPos", uintptr(unsafe.Pointer(&cursor)))
+	defer call("SetCursorPos", uintptr(cursor.x), uintptr(cursor.y))
+	testFullscreen("first")
+	// Keep the synthetic window above other desktop apps for real hit testing.
+	call("SetWindowPos", main, ^uintptr(0), 0, 0, 0, 0, 0x13)
+	toolbar := classWindow(original, "NDToolbar")
+	toolbarButton := call("GetDlgItem", toolbar, 210)
+	var fullscreenCanvas rect
+	call("GetWindowRect", canvas, uintptr(unsafe.Pointer(&fullscreenCanvas)))
+	checkViewportTop := func(wantToolbar, fullscreen bool) {
+		t.Helper()
+		var viewRect, remoteRect rect
+		call("GetWindowRect", viewport, uintptr(unsafe.Pointer(&viewRect)))
+		call("GetWindowRect", original, uintptr(unsafe.Pointer(&remoteRect)))
+		if (viewRect.top > remoteRect.top) == fullscreen || (call("IsWindowVisible", toolbarButton) != 0) != wantToolbar {
+			t.Fatalf("fullscreen toolbar visibility=%v viewport=%+v remote=%+v", wantToolbar, viewRect, remoteRect)
+		}
+		if fullscreen {
+			var canvasRect rect
+			call("GetWindowRect", canvas, uintptr(unsafe.Pointer(&canvasRect)))
+			if viewRect != remoteRect || canvasRect != fullscreenCanvas {
+				t.Fatalf("toolbar changed fullscreen video geometry: viewport=%+v remote=%+v canvas=%+v initial=%+v", viewRect, remoteRect, canvasRect, fullscreenCanvas)
+			}
+		}
+		if wantToolbar {
+			found := false
+			for child := call("GetTopWindow", original); child != 0; child = call("GetWindow", child, 2) {
+				if child == toolbar {
+					found = true
+				}
+				if child == viewport {
+					if !found {
+						t.Fatal("toolbar is behind viewport")
+					}
+					break
+				}
+			}
+		}
+	}
+	checkViewportTop(false, true)
+	var full rect
+	call("GetWindowRect", original, uintptr(unsafe.Pointer(&full)))
+	call("SetCursorPos", uintptr(full.left+20), uintptr(full.top+1))
+	var actualCursor struct{ x, y int32 }
+	call("GetCursorPos", uintptr(unsafe.Pointer(&actualCursor)))
+	t.Logf("hover cursor=%+v target=(%d,%d) visible=%d iconic=%d", actualCursor, full.left+20, full.top+1, call("IsWindowVisible", main), call("IsIconic", main))
+	message(original, 0x113, 2, 0)
+	checkViewportTop(true, true)
+	call("SetCursorPos", uintptr(full.left+200), uintptr(full.top+300))
+	time.Sleep(700 * time.Millisecond)
+	message(original, 0x113, 2, 0)
+	checkViewportTop(false, true)
+	testFullscreen("first")
+	call("SetWindowPos", main, ^uintptr(1), 0, 0, 0, 0, 0x13)
+	checkViewportTop(true, false)
+	call("SetCursorPos", uintptr(cursor.x), uintptr(cursor.y))
+	call("SetFocus", canvas)
 	for _, vk := range []int{0x7c, 0x87, 0xa6, 0xad, 0xb3, 0xe2, 0xa1} {
 		if testKeyboard(vk, 0, 0, 0) != 1 || testKeyboard(vk, 0x80, 0, 0) != 1 {
 			t.Fatalf("supported key %x not captured", vk)
