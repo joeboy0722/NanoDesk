@@ -93,6 +93,9 @@ struct Remote {
     ULONGLONG lastFrame = 0, lastKeyRequest = 0, noticeUntil = 0;
     bool sourceReused = false;
     bool authenticated = false, ended = false;
+    bool audioEnabled = false;
+    HWND audioButton = nullptr;
+    std::string cursorShape = "arrow";
     bool mcpActive = false, mcpEnabled = false;
     HWND mcpWindow = nullptr, mcpBorder = nullptr;
     int mcpBorderWidth = 0, mcpBorderHeight = 0;
@@ -486,6 +489,23 @@ static void drawIcon(DRAWITEMSTRUCT *d) {
                 cy - S(9));
             line(0, -13, 0, 1);
             break;
+        case 230:
+            line(-11, -4, -6, -4);
+            line(-11, 4, -6, 4);
+            line(-11, -4, -11, 4);
+            line(-6, -4, 1, -10);
+            line(-6, 4, 1, 10);
+            line(1, -10, 1, 10);
+            if (v.selected) {
+                line(5, -5, 7, 0);
+                line(7, 0, 5, 5);
+                line(8, -8, 11, 0);
+                line(11, 0, 8, 8);
+            } else {
+                line(5, -5, 11, 5);
+                line(11, -5, 5, 5);
+            }
+            break;
         default:
             DrawTextW(d->hDC, v.glyph.c_str(), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
@@ -848,7 +868,7 @@ static void layout(Remote *r) {
     RECT rc;
     GetClientRect(r->hwnd, &rc);
     int w = rc.right, h = rc.bottom;
-    int mw = std::max(S(40), w - S(10 * 40 + 34));
+    int mw = std::max(S(40), w - S(11 * 40 + 34));
     bool overflow = S(int(r->screens.size()) * 40) > mw;
     int header = overflow ? 60 : 40;
     bool toolbar = !r->fullscreen || r->toolbarVisible || !r->authenticated;
@@ -1039,6 +1059,23 @@ static void menu(Remote *r, int id, HWND button) {
 }
 #include "mcp_ui.h"
 
+static HCURSOR remoteCursor(const std::string &shape) {
+    LPCWSTR id = IDC_ARROW;
+    if (shape == "hand") id = IDC_HAND;
+    else if (shape == "ibeam") id = IDC_IBEAM;
+    else if (shape == "wait") id = IDC_WAIT;
+    else if (shape == "cross") id = IDC_CROSS;
+    else if (shape == "sizenwse") id = IDC_SIZENWSE;
+    else if (shape == "sizenesw") id = IDC_SIZENESW;
+    else if (shape == "sizewe") id = IDC_SIZEWE;
+    else if (shape == "sizens") id = IDC_SIZENS;
+    else if (shape == "sizeall") id = IDC_SIZEALL;
+    else if (shape == "no") id = IDC_NO;
+    else if (shape == "appstarting") id = IDC_APPSTARTING;
+    else if (shape == "help") id = IDC_HELP;
+    return LoadCursorW(nullptr, id);
+}
+
 static LRESULT CALLBACK canvasProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if(forwardAppCommand(msg,l)) return TRUE;
     Remote *r = remote(h);
@@ -1046,6 +1083,12 @@ static LRESULT CALLBACK canvasProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return DefWindowProcW(h, msg, w, l);
     if(r->mcpActive&&msg>=WM_MOUSEFIRST&&msg<=WM_MOUSELAST)return msg==WM_XBUTTONDOWN||msg==WM_XBUTTONUP?TRUE:0;
     switch (msg) {
+    case WM_SETCURSOR:
+        if (LOWORD(l) == HTCLIENT && r->authenticated && !r->ended) {
+            SetCursor(remoteCursor(r->cursorShape));
+            return TRUE;
+        }
+        break;
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(h, &ps);
@@ -1088,9 +1131,10 @@ static LRESULT CALLBACK canvasProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_XBUTTONDOWN:
     case WM_XBUTTONUP: {
         if (!r->authenticated || r->ended || !IsWindowVisible(h) ||
-            inputForeground() != hostOf(r))
+            IsIconic(hostOf(r)) || inputForeground() != hostOf(r))
             return 0;
-        if (msg != WM_LBUTTONDOWN && msg != WM_RBUTTONDOWN && msg != WM_MBUTTONDOWN && msg != WM_XBUTTONDOWN &&
+        if (msg != WM_MOUSEMOVE &&
+            msg != WM_LBUTTONDOWN && msg != WM_RBUTTONDOWN && msg != WM_MBUTTONDOWN && msg != WM_XBUTTONDOWN &&
             !canvasFocused(r))
             return 0;
         RECT rc;
@@ -1306,6 +1350,13 @@ static LRESULT CALLBACK remoteProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             menu(r, id, (HWND)l);
         else if (id == 229)
             openMCP(r);
+        else if (id == 230) {
+            r->audioEnabled = !r->audioEnabled;
+            icons[r->audioButton].glyph = r->audioEnabled ? L"🔊" : L"🔇";
+            icons[r->audioButton].selected = r->audioEnabled;
+            InvalidateRect(r->audioButton, nullptr, TRUE);
+            push(60, r->sid, "", r->audioEnabled ? 1 : 0);
+        }
         else if (id == 215) {
             r->laser = !r->laser;
             icons[(HWND)l].selected = r->laser;
@@ -1808,20 +1859,35 @@ static LRESULT CALLBACK chatProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, msg, w, l);
 }
 
-static void openChat(Remote *r) {
+static void popWindowToTopOnce(HWND w) {
+    if (!w) return;
+    if (IsIconic(w)) {
+        ShowWindow(w, SW_RESTORE);
+    } else {
+        ShowWindow(w, SW_SHOWNOACTIVATE);
+    }
+    SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetWindowPos(w, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+static HWND ensureChatWindow(Remote *r) {
     if (!r->authenticated || r->ended)
-        return;
+        return nullptr;
     if (!r->chatWindow)
         r->chatWindow = CreateWindowExW(WS_EX_TOOLWINDOW, L"NDChat",
                             (L"對話 — " + r->targetID).c_str(),
                             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN,
                             CW_USEDEFAULT, CW_USEDEFAULT, S(450), S(330), mainWindow,
                             nullptr, instance, r);
-    if (r->chatWindow) {
+    return r->chatWindow;
+}
+
+static void openChat(Remote *r) {
+    if (HWND w = ensureChatWindow(r)) {
         SetWindowTextW(r->chatButton, L"對話");
-        ShowWindow(r->chatWindow, SW_SHOW);
-        SetForegroundWindow(r->chatWindow);
-        SetFocus(GetDlgItem(r->chatWindow, 502));
+        ShowWindow(w, SW_SHOW);
+        SetForegroundWindow(w);
+        SetFocus(GetDlgItem(w, 502));
     }
 }
 
@@ -1893,6 +1959,20 @@ extern "C" void ND_InboundEnd() {
     }
 }
 
+extern "C" void ND_CursorShape(const char *sid, const char *shape) {
+    Remote *r = find(sid);
+    if (!r) return;
+    std::string next = (shape && *shape) ? shape : "arrow";
+    if (r->cursorShape == next) return;
+    r->cursorShape = next;
+    if (r->canvas && r->authenticated && !r->ended && IsWindowVisible(r->canvas)) {
+        POINT pt;
+        if (GetCursorPos(&pt) && WindowFromPoint(pt) == r->canvas) {
+            SendMessageW(r->canvas, WM_SETCURSOR, (WPARAM)r->canvas, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+        }
+    }
+}
+
 extern "C" void ND_ChatText(const char *sid, const char *message, int local) {
     Remote *r = find(sid);
     bool inbound = std::any_of(inboundPeers.begin(), inboundPeers.end(), [sid](const Inbound &peer) {
@@ -1904,10 +1984,30 @@ extern "C" void ND_ChatText(const char *sid, const char *message, int local) {
     if (history.size() >= 64)
         history.pop_front();
     history.push_back((local > 0 ? L"我： " : local < 0 ? L"系統： " : L"對方： ") + wide(message));
-    if (inbound && selectedInbound == sid)
-        renderChat(inboundChat, sid);
+    if (inbound) {
+        if (local == 0 && selectedInbound != sid && inboundTabs) {
+            for (int i = 0; i < int(inboundPeers.size()); ++i) {
+                if (inboundPeers[i].sid == sid) {
+                    selectedInbound = sid;
+                    TabCtrl_SetCurSel(inboundTabs, i);
+                    break;
+                }
+            }
+        }
+        if (selectedInbound == sid)
+            renderChat(inboundChat, sid);
+        if (local == 0 && inboundWindow)
+            popWindowToTopOnce(inboundWindow);
+    }
     if (r) {
-        if (r->chatWindow) {
+        if (local == 0 && r->authenticated && !r->ended) {
+            if (HWND w = ensureChatWindow(r)) {
+                ChatControls chat = {GetDlgItem(w, 501), nullptr, nullptr};
+                renderChat(chat, sid);
+                SetWindowTextW(r->chatButton, L"對話");
+                popWindowToTopOnce(w);
+            }
+        } else if (r->chatWindow) {
             ChatControls chat = {GetDlgItem(r->chatWindow, 501), nullptr, nullptr};
             renderChat(chat, sid);
         } else {
@@ -2299,6 +2399,9 @@ extern "C" void ND_Open(const char *sid, const char *id) {
     EnableWindow(r->tools.back(), TRUE);
     HWND aiButton = icon(r->toolbar,r->tooltip,229,L"AI",L"MCP AI 控制（預設關閉）",0,8);
     r->tools.insert(r->tools.end()-1,aiButton);
+    r->audioButton = icon(r->toolbar, r->tooltip, 230, L"🔇", L"遠端音訊（預設關閉，點擊開啟）", 0, 8);
+    EnableWindow(r->audioButton, FALSE);
+    r->tools.insert(r->tools.end() - 1, r->audioButton);
     r->status = label(r->toolbar, L"正在建立加密連線…", 12, 48, 900, 24);
     r->chatButton = control(r->toolbar, L"BUTTON", L"對話", WS_TABSTOP, 219, 0, 0, 84, 28);
     EnableWindow(r->chatButton, FALSE);

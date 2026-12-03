@@ -73,7 +73,7 @@
 - 新增忙碌後成功、持續忙碌的有界重試、輸出失敗及正常接收的回歸；原生 1080p／1440p H.264 動態 round-trip、解析度切換及既有 video sink／組幀恢復測試通過。
 - 服務擷取 worker 重建擷取器時遞增來源世代，經原有 pipe 傳回 host；新世代第一幀立即要求 IDR，不受一般遺失恢復節流影響。新增 producer 回歸，連續同尺寸世代切換必須產生 IDR，世代內不額外要求。
 - DXGI 尚未取得第一張有效畫面時回傳未就緒，不將零初始化緩衝編碼；GDI BitBlt 加入 CAPTUREBLT，包含分層視窗。
-- native／engine／desktop／securedesktop race 測試及 app／native／engine／desktop／securedesktop focused vet 通過。capture 套件既有 TestGDIRepeatedInitReleasesHandles 在此環境仍失敗，本次為 Access is denied，未略過或放寬測試。尚未以遠端 6652401542 的鎖定畫面驗證黑塊消失，沒有把程式缺陷直接宣告為使用者黑框的唯一原因。
+- native／engine／desktop／securedesktop race 測試及 app／native／engine／desktop／securedesktop focused vet 通過。capture 套件既有 TestGDIRepeatedInitReleasesHandles 在此環境仍失敗，本次為 Access is denied，未略過或放寬測試。尚未以遠端測試主機的鎖定畫面驗證黑塊消失，沒有把程式缺陷直接宣告為使用者黑框的唯一原因。
 - 本機 APP／Web 建置供測試；未修改或部署 Server，也未更新線上 release。使用者需更新觀看端 APP、被控端 APP，並從新版被控端 APP 執行「安裝／更新服務」，才能完整套用來源世代與擷取修正。
 
 ## 2026-12-01 自啟動系統匣未就緒時的關閉行為

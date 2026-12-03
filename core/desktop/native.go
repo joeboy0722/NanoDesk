@@ -70,6 +70,7 @@ func (h *StreamHub) Start() {
 	h.startOnce.Do(func() {
 		go h.startStreamingLoop()
 		go h.watchNativeClipboard()
+		go h.watchCursorShape()
 		h.stopWatcher = clipboard.StartWatcher(300*time.Millisecond, h.broadcastClipboard, h.broadcastClipboardImage, func() bool {
 			h.mu.Lock()
 			defer h.mu.Unlock()

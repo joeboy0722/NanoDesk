@@ -285,3 +285,26 @@ func TestVideoFramesIntactUnderLossAndDropCorrupt(t *testing.T) {
 	}
 	_ = keyReq.Load()
 }
+
+func TestAudioPacketsDeliverWithoutBlocking(t *testing.T) {
+	connA, connB := newSimPair(0, false)
+	a, b := handshakePair(t, connA, connB)
+
+	got := make(chan []byte, 4)
+	b.OnAudio(func(pkt []byte) {
+		got <- pkt
+	})
+
+	want := []byte{1, 2, 3, 4, 5, 6, 7, 8, 9}
+	if err := a.WriteAudio(want); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case pkt := <-got:
+		if !bytes.Equal(pkt, want) {
+			t.Fatalf("audio payload mismatch: got %v want %v", pkt, want)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for audio packet")
+	}
+}

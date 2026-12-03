@@ -109,6 +109,13 @@ func Control(sid string, controller, local bool) {
 	defer f()
 	C.ND_Control(p, boolean(controller), boolean(local))
 }
+func CursorShape(sid, shape string) {
+	a, fa := str(sid)
+	defer fa()
+	b, fb := str(shape)
+	defer fb()
+	C.ND_CursorShape(a, b)
+}
 func Approval(sid, request, id string) {
 	a, fa := str(sid)
 	defer fa()

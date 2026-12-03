@@ -349,6 +349,10 @@ func main() {
 			case 59:
 				mcpUI.closingTabs[ev.Session] = true
 				mcpUI.jobs(ev.Session, true)
+			case 60:
+				if err := e.SetAudioEnabled(ev.Session, ev.A != 0); err != nil {
+					native.Text(ev.Session, "音訊無法啟用："+err.Error())
+				}
 			case 46, 47, 48:
 				if !serviceBusy {
 					serviceBusy = true
@@ -606,7 +610,7 @@ func main() {
 						break
 					}
 					var m struct {
-						Type, ID, Name, Color, Message, Text, Data string
+						Type, ID, Name, Color, Message, Text, Data, Shape string
 						clipboard.Snapshot
 						Role         int
 						Monitors     []capture.Monitor
@@ -627,6 +631,8 @@ func main() {
 					switch m.Type {
 					case "source_frame_state":
 						native.SourceState(msg.Session, m.Reused)
+					case "cursor_shape":
+						native.CursorShape(msg.Session, m.Shape)
 					case "auth_success":
 						v.authPending = false
 						v.role = m.Role

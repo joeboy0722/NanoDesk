@@ -17,6 +17,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"kvm/app/ndlink"
+	"kvm/core/audio"
 	"kvm/core/auth"
 	"kvm/core/desktop"
 	"kvm/core/identity"
@@ -61,6 +62,9 @@ type Engine struct {
 	keyRequested        map[string]time.Time
 	Frames              chan Event
 	clipboardPublisher  ClipboardPublisher
+	audioMu             sync.Mutex
+	audioStop           chan struct{}
+	audioDone           chan struct{}
 }
 type Services struct {
 	Wallpaper        func() ([]byte, error)
@@ -111,6 +115,10 @@ type Peer struct {
 	lastChat            time.Time
 	lastChatSent        time.Time
 	clipFiles           clipboardFiles
+	audioEnabled        atomic.Bool
+	audioRecvEnabled    atomic.Bool
+	audioMu             sync.Mutex
+	audioPlayer         *audio.Player
 }
 
 func New(s *identity.State) (*Engine, error) {
@@ -615,6 +623,7 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 		link.OnVideoLoss(func() {
 			e.videoLostPeer(p)
 		})
+		link.OnAudio(p.handleAudioPacket)
 		go func() {
 			ticker := time.NewTicker(50 * time.Millisecond)
 			defer ticker.Stop()
@@ -905,6 +914,18 @@ func (p *Peer) handle(b []byte) {
 		}
 		return
 	}
+	if msg.Type == "audio_enable" {
+		if host.Authorized(c) {
+			var req struct {
+				Enabled bool `json:"enabled"`
+			}
+			if json.Unmarshal(b, &req) == nil {
+				p.audioEnabled.Store(req.Enabled)
+				e.syncAudioCapture()
+			}
+		}
+		return
+	}
 	if !host.NativeClipboard(c, msg.Type, b) {
 		host.Command(c, b)
 	}
@@ -982,6 +1003,8 @@ func (p *Peer) Close() error {
 	p.closeAutomation()
 	p.bulk.stop()
 	p.stopClipboardReads()
+	p.closeAudio()
+	go p.engine.syncAudioCapture()
 	if p.engine.services.VideoSink != nil && p.videoGeneration != 0 {
 		p.engine.services.VideoSink.CloseSession(p.sid, p.videoGeneration)
 	}

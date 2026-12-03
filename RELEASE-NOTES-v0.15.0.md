@@ -35,10 +35,10 @@
 
 ## 驗證狀態與已知限制
 
-- **自動化測試（`-race`）**：`kvm/app/ndlink` 5 輪連續壓力測試（含 8% 丟包＋亂序下 512 KB SHA-256 驗證與 5% 丟包下 H.264 幀無損恢復）、`kvm/app/automcp`（含官方 `go-sdk` 客戶端連線與 24 工具驗證）、`kvm/app/engine`（20 項測試含 MCP RPC、PowerShell、雙向剪貼簿資料夾與續傳檢查點）、`kvm/app/native`（OLE 虛擬檔案／資料夾剪貼簿與 H.264 編解碼）、`kvm/core/securedesktop`（含 Windows `Schedule.Service` COM XML 驗證）與 `kvm/core/relay` 全數通過。
-- **實機測試**：已確認直連大變化畫面無破圖、強制中繼連線（`6652401542`）只讀收流 7.82 秒穩定接收 74 幀無斷線、實機 MCP 端點（24 工具）回應正常。
+- **自動化測試（`-race`）**：`ndlink` 5 輪連續壓力測試（含 8% 丟包＋亂序下 512 KB SHA-256 驗證與 5% 丟包下 H.264 幀無損恢復）、`automcp`（含官方 `go-sdk` 客戶端連線與 24 工具驗證）、`engine`（20 項測試含 MCP RPC、PowerShell、雙向剪貼簿資料夾與續傳檢查點）、`native`（OLE 虛擬檔案／資料夾剪貼簿與 H.264 編解碼）、`securedesktop`（含 Windows `Schedule.Service` COM XML 驗證）與 `relay` 全數通過。
+- **實機測試**：已確認直連大變化畫面無破圖、強制中繼連線只讀收流 7.82 秒穩定接收 74 幀無斷線、實機 MCP 端點（24 工具）回應正常。
 - **體積狀態**：`NanoDesk-App.exe` 已從 15.33 MB 縮減至 **8.87 MB（8,871,424 bytes）**，仍略高於 8,000,000 bytes 目標；`NanoDesk-Web.exe` 為 **7,952,896 bytes**，維持小於 8,000,000 bytes。
-- 既有需要互動桌面／管理員權限之測試限制（如 `core/capture` `TestGDIRepeatedInitReleasesHandles` 與 `kvm/app` manifest 提升權限）及多螢幕／鎖定畫面實體 Esc 等手動驗收項目沿用先前紀錄。
+- 既有需要互動桌面／管理員權限之測試限制（如 `core/capture` `TestGDIRepeatedInitReleasesHandles` 與 `APP` manifest 提升權限）及多螢幕／鎖定畫面實體 Esc 等手動驗收項目沿用先前紀錄。
 
 - [使用方式](https://github.com/joeboy0722/NanoDesk/blob/v0.15.0/README.md)
 - [App 使用手冊](https://github.com/joeboy0722/NanoDesk/blob/v0.15.0/app/README.md)

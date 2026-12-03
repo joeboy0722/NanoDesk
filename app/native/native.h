@@ -72,6 +72,7 @@ int ND_TestDecoderBackpressure();
 void ND_TestDecoderClose(void *);
 void ND_DecoderReset(void *);
 void ND_SourceState(const char*,int);
+void ND_CursorShape(const char *session, const char *shape);
 void ND_TestVideoWindow(const char*,int);
 #ifdef __cplusplus
 }

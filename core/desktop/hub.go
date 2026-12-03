@@ -708,6 +708,50 @@ func (h *StreamHub) broadcastClipboardImage(pngBytes []byte) {
 	}
 }
 
+// watchCursorShape 定期檢查系統游標型態，僅在變更時廣播給已授權的觀看者。
+func (h *StreamHub) watchCursorShape() {
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	sent := map[*Client]string{}
+	for {
+		select {
+		case <-h.done:
+			return
+		case <-ticker.C:
+			h.mu.Lock()
+			clients := make([]*Client, 0, len(h.clients))
+			active := make(map[*Client]bool, len(h.clients))
+			for c := range h.clients {
+				if h.validLocked(c) && c.role >= auth.RoleView {
+					clients = append(clients, c)
+					active[c] = true
+				}
+			}
+			h.mu.Unlock()
+			for c := range sent {
+				if !active[c] {
+					delete(sent, c)
+				}
+			}
+			if len(clients) == 0 {
+				continue
+			}
+			shape := input.CurrentCursorShape()
+			msg := map[string]interface{}{
+				"type":  "cursor_shape",
+				"shape": shape,
+			}
+			for _, c := range clients {
+				if sent[c] == shape {
+					continue
+				}
+				sent[c] = shape
+				c.safeSendJSON(msg)
+			}
+		}
+	}
+}
+
 // 背景高幀率串流迴圈 (以約 30 FPS 持續擷取、壓縮並推流)
 func (h *StreamHub) startStreamingLoop() {
 	wake := make(chan struct{}, 1)

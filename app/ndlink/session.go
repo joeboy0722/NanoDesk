@@ -19,6 +19,7 @@ const (
 	kindVideoNack     byte = 6
 	kindVideoFeedback byte = 7
 	kindClose         byte = 8
+	kindAudio         byte = 9
 )
 
 var channelNames = [5]string{"control", "files", "filemeta", "automation", "automation-stop"}
@@ -54,8 +55,10 @@ type Session struct {
 	videoTx        videoSender
 	videoRx        *videoReceiver
 	videoCh        chan VideoFrame
+	audioCh        chan []byte
 	onVideo        func(VideoFrame)
 	onVideoLoss    func()
+	onAudio        func([]byte)
 	onFeedback     func(fractionLost uint8, totalLost uint32, wantKeyframe bool)
 	onStateChange  func(string)
 	closed         atomic.Bool
@@ -73,6 +76,7 @@ func NewSession(cfg SessionConfig) (*Session, error) {
 		crypto:  cs,
 		videoRx: newVideoReceiver(),
 		videoCh: make(chan VideoFrame, 16),
+		audioCh: make(chan []byte, 16),
 		done:    make(chan struct{}),
 	}
 	if cfg.DirectConn != nil {
@@ -112,6 +116,12 @@ func (s *Session) OnVideo(fn func(VideoFrame)) {
 func (s *Session) OnVideoLoss(fn func()) {
 	s.mu.Lock()
 	s.onVideoLoss = fn
+	s.mu.Unlock()
+}
+
+func (s *Session) OnAudio(fn func([]byte)) {
+	s.mu.Lock()
+	s.onAudio = fn
 	s.mu.Unlock()
 }
 
@@ -233,6 +243,7 @@ func (s *Session) startLoops() {
 		go s.readLoop(s.directConn, true)
 	}
 	go s.videoDeliverLoop()
+	go s.audioDeliverLoop()
 	go s.tickLoop()
 	s.sendProbes()
 }
@@ -292,6 +303,13 @@ func (s *Session) WriteVideo(annexB []byte, ts uint32, keyframe bool) error {
 		}
 	}
 	return nil
+}
+
+func (s *Session) WriteAudio(payload []byte) error {
+	if s.closed.Load() || len(payload) == 0 || len(payload) > 1100 {
+		return nil
+	}
+	return s.emitPacket(kindAudio, payload, true)
 }
 
 func (s *Session) RequestKeyframe() {
@@ -418,6 +436,24 @@ func (s *Session) onPacketAccepted(kind byte, plain []byte, src net.Addr, isDire
 				fcb(frac, total, wantKey)
 			}
 		}
+	case kindAudio:
+		if len(plain) > 0 {
+			cp := make([]byte, len(plain))
+			copy(cp, plain)
+			select {
+			case s.audioCh <- cp:
+			case <-s.done:
+			default:
+				select {
+				case <-s.audioCh:
+				default:
+				}
+				select {
+				case s.audioCh <- cp:
+				default:
+				}
+			}
+		}
 	case kindClose:
 		_ = s.Close()
 	}
@@ -482,6 +518,22 @@ func (s *Session) videoDeliverLoop() {
 			s.mu.Unlock()
 			if vcb != nil {
 				vcb(f)
+			}
+		}
+	}
+}
+
+func (s *Session) audioDeliverLoop() {
+	for {
+		select {
+		case <-s.done:
+			return
+		case pkt := <-s.audioCh:
+			s.mu.Lock()
+			acb := s.onAudio
+			s.mu.Unlock()
+			if acb != nil {
+				acb(pkt)
 			}
 		}
 	}
