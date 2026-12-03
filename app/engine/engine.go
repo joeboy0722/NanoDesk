@@ -261,6 +261,7 @@ func (e *Engine) run(s identity.Settings) error {
 	c.SetReadLimit(128 * 1024)
 	c.SetReadDeadline(time.Now().Add(10 * time.Second))
 	var m protocol.Signal
+	m = protocol.Signal{}
 	if err = c.ReadJSON(&m); err != nil {
 		return err
 	}
@@ -271,6 +272,7 @@ func (e *Engine) run(s identity.Settings) error {
 	if err = c.WriteJSON(protocol.Signal{Type: "register", Version: protocol.Version, Public: public, Signature: ed25519.Sign(e.state.Private, protocol.Proof(m.Nonce))}); err != nil {
 		return err
 	}
+	m = protocol.Signal{}
 	if err = c.ReadJSON(&m); err != nil {
 		return err
 	}
@@ -304,6 +306,7 @@ func (e *Engine) run(s identity.Settings) error {
 	pendingRelay := make(map[string]protocol.Signal)
 	for {
 		c.SetReadDeadline(time.Now().Add(60 * time.Second))
+		var m protocol.Signal
 		if err = c.ReadJSON(&m); err != nil {
 			return err
 		}

@@ -186,6 +186,7 @@ func (h *signalHub) serve(w http.ResponseWriter, r *http.Request) {
 	log.Printf("online id=%s", id)
 	for {
 		c.SetReadDeadline(time.Now().Add(60 * time.Second))
+		var m protocol.Signal
 		if c.ReadJSON(&m) != nil {
 			return
 		}

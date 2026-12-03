@@ -261,3 +261,79 @@ func setupSharedPoolHost(t *testing.T, h *signalHub, publicHost string) {
 	h.relayPool = pool
 	t.Cleanup(pool.Close)
 }
+
+func TestReverseConnectionDoesNotLeakCallerRole(t *testing.T) {
+	h, server, _ := testHub(t)
+	setupSharedPool(t, h)
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	makeEngine := func() *engine.Engine {
+		s, err := identity.LoadPath(filepath.Join(t.TempDir(), "state.bin"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Settings.Server = server.URL
+		s.Settings.CAFile = ca
+		e, err := engine.New(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(e.Close)
+		e.Start()
+		return e
+	}
+	a, b := makeEngine(), makeEngine()
+	aid, bid := waitEvent(t, a, "id"), waitEvent(t, b, "id")
+
+	// 同時在背景檢查 A 是否意外收到 open（不該彈出控制介面）。
+	assertNoOpen := func(e *engine.Engine, name string, d time.Duration) {
+		t.Helper()
+		timer := time.NewTimer(d)
+		defer timer.Stop()
+		for {
+			select {
+			case ev := <-e.Events:
+				if ev.Kind == "open" {
+					t.Fatalf("%s unexpectedly received open event (session=%s target=%s)", name, ev.Session, ev.Text)
+				}
+				if ev.Kind == "error" || ev.Kind == "connect_error" || ev.Kind == "signal_error" {
+					t.Fatalf("%s unexpected error %s: %s", name, ev.Kind, ev.Text)
+				}
+			case <-timer.C:
+				return
+			}
+		}
+	}
+
+	// 1. A 連往 B
+	if err := a.Connect(bid.Text); err != nil {
+		t.Fatal(err)
+	}
+	abOpen := waitEvent(t, a, "open")
+	waitEvent(t, a, "ready")
+
+	// 2. A->B 連線中，B 反向連往 A
+	if err := b.Connect(aid.Text); err != nil {
+		t.Fatal(err)
+	}
+	baOpen1 := waitEvent(t, b, "open")
+	waitEvent(t, b, "ready")
+	assertNoOpen(a, "A during concurrent reverse connect", 300*time.Millisecond)
+
+	// 3. 兩邊都中斷後，B 再次連往 A
+	a.Disconnect(abOpen.Session)
+	b.Disconnect(baOpen1.Session)
+	waitEvent(t, a, "closed")
+	waitEvent(t, b, "closed")
+
+	if err := b.Connect(aid.Text); err != nil {
+		t.Fatal(err)
+	}
+	baOpen2 := waitEvent(t, b, "open")
+	waitEvent(t, b, "ready")
+	assertNoOpen(a, "A after disconnect and reverse reconnect", 300*time.Millisecond)
+	b.Disconnect(baOpen2.Session)
+	waitEvent(t, b, "closed")
+}
