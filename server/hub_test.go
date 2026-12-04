@@ -146,6 +146,9 @@ func TestSessionRoutingAndRelayAuthorization(t *testing.T) {
 	if am.Session != bm.Session || !am.Caller || bm.Caller || am.Target != br.ID || bm.Target != ar.ID {
 		t.Fatal(am, bm)
 	}
+	if am.IP != "" {
+		t.Fatalf("caller session leaked callee IP: %q", am.IP)
+	}
 	c.WriteJSON(protocol.Signal{Type: "offer", Session: am.Session, SDP: "injected"})
 	a.WriteJSON(protocol.Signal{Type: "offer", Session: am.Session, SDP: "legitimate"})
 	if e := b.ReadJSON(&bm); e != nil || bm.SDP != "legitimate" {
@@ -169,5 +172,53 @@ func TestSessionRoutingAndRelayAuthorization(t *testing.T) {
 	}
 	if h.validTURN(user, &net.UDPAddr{IP: net.ParseIP("127.0.0.1")}) {
 		t.Fatal("closed session TURN still valid")
+	}
+}
+
+func TestAccessKeyAdmissionControl(t *testing.T) {
+	h, s, d := testHub(t)
+	h.accessKey = "cluster-secret-2026"
+
+	k := key(t)
+	// 未帶 AccessMAC 必須被拒
+	c1, _, e := d.Dial("wss"+strings.TrimPrefix(s.URL, "https"), nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer c1.Close()
+	c1.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var m protocol.Signal
+	if e = c1.ReadJSON(&m); e != nil {
+		t.Fatal(e)
+	}
+	if e = c1.WriteJSON(protocol.Signal{Type: "register", Version: protocol.Version, Public: k.Public().(ed25519.PublicKey), Signature: ed25519.Sign(k, protocol.Proof(m.Nonce))}); e != nil {
+		t.Fatal(e)
+	}
+	if e = c1.ReadJSON(&m); e != nil || m.Type != "error" {
+		t.Fatalf("expected error without access_mac, got %+v err=%v", m, e)
+	}
+
+	// 攜帶正確 AccessMAC 必須成功註冊
+	c2, _, e := d.Dial("wss"+strings.TrimPrefix(s.URL, "https"), nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer c2.Close()
+	c2.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if e = c2.ReadJSON(&m); e != nil {
+		t.Fatal(e)
+	}
+	pub := k.Public().(ed25519.PublicKey)
+	if e = c2.WriteJSON(protocol.Signal{
+		Type:      "register",
+		Version:   protocol.Version,
+		Public:    pub,
+		Signature: ed25519.Sign(k, protocol.Proof(m.Nonce)),
+		AccessMAC: protocol.AccessProof("cluster-secret-2026", m.Nonce, pub),
+	}); e != nil {
+		t.Fatal(e)
+	}
+	if e = c2.ReadJSON(&m); e != nil || m.Type != "registered" {
+		t.Fatalf("expected registered with valid access_mac, got %+v err=%v", m, e)
 	}
 }

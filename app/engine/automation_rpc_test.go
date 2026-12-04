@@ -3,6 +3,8 @@ package engine
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -284,7 +286,11 @@ func automationPair(t *testing.T) (*Engine, *Engine, *Peer, *Peer, context.Conte
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	t.Cleanup(cancel)
 	makeEngine := func() *Engine {
-		e := &Engine{ctx: ctx, cancel: func() {}, peers: map[string]*Peer{}, Events: make(chan Event, 256), state: &identity.State{Path: filepath.Join(t.TempDir(), "state.bin")}}
+		_, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := &Engine{ctx: ctx, cancel: func() {}, peers: map[string]*Peer{}, Events: make(chan Event, 256), state: &identity.State{Private: priv, Path: filepath.Join(t.TempDir(), "state.bin")}}
 		return e
 	}
 	leftE, rightE := makeEngine(), makeEngine()
@@ -299,7 +305,19 @@ func automationPair(t *testing.T) (*Engine, *Engine, *Peer, *Peer, context.Conte
 	}
 	rightE.host.Store(h)
 	makePeer := func(e *Engine, caller bool) *Peer {
-		link, err := ndlink.NewSession(ndlink.SessionConfig{Caller: caller, AllowDirect: true})
+		var remotePub []byte
+		if caller {
+			remotePub = rightE.state.Private.Public().(ed25519.PublicKey)
+		} else {
+			remotePub = leftE.state.Private.Public().(ed25519.PublicKey)
+		}
+		link, err := ndlink.NewSession(ndlink.SessionConfig{
+			SessionID:      "fixed",
+			LocalIdentity:  e.state.Private,
+			RemoteIdentity: remotePub,
+			Caller:         caller,
+			AllowDirect:    true,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}

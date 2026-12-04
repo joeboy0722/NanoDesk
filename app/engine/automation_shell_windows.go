@@ -130,6 +130,10 @@ func (e *Engine) automationBind(p *Peer, grant func() bool) bool {
 			s.stopLocked(w, "PERMISSION_REVOKED")
 		}
 	}
+	if !p.caller && p.link != nil {
+		// 授權成功後才經加密通道補送直連候選位址以升級 P2P
+		go func() { _ = p.link.PublishDirectCandidates() }()
+	}
 	return true
 }
 func (s *shellManager) startLocked(w *shellWorker) error {

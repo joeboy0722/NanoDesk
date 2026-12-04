@@ -2,6 +2,7 @@ package auth
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -110,4 +111,27 @@ func TestConcurrentRequestStatus(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestRandomPasswordStrengthAndTokenIPBinding(t *testing.T) {
+	m := NewAuthManager(nil)
+	v, s, a := m.GetPasswords()
+	for _, p := range []string{v, s, a} {
+		if len(p) != 10 {
+			t.Fatalf("expected 10-char password, got %q", p)
+		}
+		if strings.ContainsAny(p, "0O1I") {
+			t.Fatalf("password contains ambiguous char: %q", p)
+		}
+	}
+	role, token, ok := m.AuthenticateByPassword(a, "10.0.0.1")
+	if !ok || role != RoleAdmin {
+		t.Fatal("login failed")
+	}
+	if _, ok := m.ValidateTokenForIP(token, "10.0.0.1"); !ok {
+		t.Fatal("valid IP rejected")
+	}
+	if _, ok := m.ValidateTokenForIP(token, "10.0.0.2"); ok {
+		t.Fatal("different IP accepted for bound token")
+	}
 }

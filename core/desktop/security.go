@@ -81,7 +81,7 @@ func (h *StreamHub) validLocked(c *Client) bool {
 	if !c.authed || !h.clients[c] {
 		return false
 	}
-	role, ok := h.authMgr.ValidateToken(c.token)
+	role, ok := h.authMgr.ValidateTokenForIP(c.token, c.ip)
 	return ok && role == c.role && role >= auth.RoleView
 }
 

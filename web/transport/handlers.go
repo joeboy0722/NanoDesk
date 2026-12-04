@@ -24,15 +24,13 @@ func (h *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	clientIP, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if clientIP == "" {
-		clientIP = r.RemoteAddr
-	}
-	if rejectLimitedLogin(w, h.authMgr, clientIP) {
+	clientIP := requestIP(r)
+	if rejectLimitedLogin(w, h.authMgr, clientIP) || rejectLimitedLogin(w, h.authMgr, "web-global") {
 		return
 	}
 	role, token, ok := h.authMgr.AuthenticateByPassword(req.Password, clientIP)
 	if !ok {
+		h.authMgr.RecordFailureWithLimit("web-global", 15)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
 		json.NewEncoder(w).Encode(map[string]interface{}{

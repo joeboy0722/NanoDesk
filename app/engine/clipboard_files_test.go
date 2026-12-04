@@ -3,6 +3,8 @@ package engine
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -16,8 +18,26 @@ func TestClipboardFilesBidirectional(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	e := &Engine{ctx: ctx, peers: make(map[string]*Peer)}
+	pubL, privL, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubR, privR, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
 	makePeer := func(id string, caller bool) *Peer {
-		link, err := ndlink.NewSession(ndlink.SessionConfig{Caller: caller, AllowDirect: true})
+		local, remote := privR, pubL
+		if caller {
+			local, remote = privL, pubR
+		}
+		link, err := ndlink.NewSession(ndlink.SessionConfig{
+			SessionID:      "clip-test",
+			LocalIdentity:  local,
+			RemoteIdentity: remote,
+			Caller:         caller,
+			AllowDirect:    true,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}

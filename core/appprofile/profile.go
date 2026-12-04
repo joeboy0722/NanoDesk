@@ -17,9 +17,10 @@ const Marker = "NanoDesk.App.Template/1"
 const maxProfile = 1024 * 1024
 
 type Profile struct {
-	Version int    `json:"version"`
-	Server  string `json:"server"`
-	CAPEM   string `json:"ca_pem"`
+	Version   int    `json:"version"`
+	Server    string `json:"server"`
+	CAPEM     string `json:"ca_pem"`
+	AccessKey string `json:"access_key,omitempty"`
 }
 
 func (p Profile) Validate() error {
@@ -53,6 +54,9 @@ func (p Profile) Validate() error {
 			return fmt.Errorf("內嵌 CA 無效：%w", err)
 		}
 		b = rest
+	}
+	if len(p.AccessKey) > 256 {
+		return fmt.Errorf("內嵌存取金鑰過長")
 	}
 	return nil
 }

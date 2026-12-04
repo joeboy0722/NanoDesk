@@ -27,6 +27,7 @@ type serverSettings struct {
 	PrivateKey       string        `json:"private_key"`
 	CAFile           string        `json:"ca_file,omitempty"`
 	Database         string        `json:"database"`
+	AccessKey        string        `json:"access_key,omitempty"`
 	AutoStart        bool          `json:"auto_start"`
 }
 
@@ -86,6 +87,7 @@ func (s serverSettings) resolved(base string) serverSettings {
 	s.PublicIP = strings.TrimSpace(s.PublicIP)
 	s.Host = strings.TrimSpace(s.Host)
 	s.ListenIP = strings.TrimSpace(s.ListenIP)
+	s.AccessKey = strings.TrimSpace(s.AccessKey)
 	return s
 }
 func (s serverSettings) validateEndpoint() error {
@@ -141,6 +143,9 @@ func (s serverSettings) validate() error {
 	}
 	if s.Database == "" {
 		return fmt.Errorf("請選擇 ID 資料庫位置")
+	}
+	if len(s.AccessKey) > 256 {
+		return fmt.Errorf("存取金鑰長度不可超過 256 字元")
 	}
 	return nil
 }

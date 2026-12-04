@@ -65,6 +65,7 @@ type signalHub struct {
 	links              map[string]link
 	limits             map[string]window
 	secret             []byte
+	accessKey          string
 	turnHost           string
 	turnUDP, turnTLS   int
 	maxPeers, maxLinks int
@@ -128,6 +129,10 @@ func (h *signalHub) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	var m protocol.Signal
 	if e = c.ReadJSON(&m); e != nil || m.Type != "register" || m.Version != protocol.Version || len(m.Public) != ed25519.PublicKeySize || !ed25519.Verify(m.Public, protocol.Proof(nonce), m.Signature) {
+		return
+	}
+	if h.accessKey != "" && !hmac.Equal(m.AccessMAC, protocol.AccessProof(h.accessKey, nonce, m.Public)) {
+		_ = c.WriteJSON(protocol.Signal{Type: "error", Error: "伺服器存取金鑰無效"})
 		return
 	}
 	id, e := h.registry.identify(m.Public)
@@ -249,7 +254,8 @@ func (h *signalHub) route(p *peer, m protocol.Signal) {
 		}
 		sid := hex.EncodeToString(b)
 		h.links[sid] = link{p, target, time.Now()}
-		p.send(protocol.Signal{Type: "session", RelayEnabled: h.relayPool != nil, Session: sid, Target: target.id, Public: target.public, IP: target.ip, Caller: true, ICE: h.ice(sid, p.id)})
+		// 不向控制端洩漏被控端公網 IP；僅向被控端提供來源 IP 供核准顯示與限流
+		p.send(protocol.Signal{Type: "session", RelayEnabled: h.relayPool != nil, Session: sid, Target: target.id, Public: target.public, Caller: true, ICE: h.ice(sid, p.id)})
 		target.send(protocol.Signal{Type: "session", RelayEnabled: h.relayPool != nil, Session: sid, Target: p.id, Public: p.public, IP: p.ip, ICE: h.ice(sid, target.id)})
 		log.Printf("session=%s from=%s to=%s", sid, p.id, target.id)
 		return

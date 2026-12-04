@@ -87,14 +87,20 @@ func NewAuthManager(onNewRequest func(req *AuthRequest)) *AuthManager {
 	return mgr
 }
 
-// 隨機產生 6 位數密碼字串
+const randomPasswordChars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+// 隨機產生 10 碼高強度密碼字串（排除易混淆字元 0/O/1/I）
 func generateRandomPIN() string {
-	max := big.NewInt(1000000)
-	n, err := rand.Int(rand.Reader, max)
-	if err != nil {
-		panic("secure random source unavailable")
+	max := big.NewInt(int64(len(randomPasswordChars)))
+	out := make([]byte, 10)
+	for i := range out {
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			panic("secure random source unavailable")
+		}
+		out[i] = randomPasswordChars[n.Int64()]
 	}
-	return fmt.Sprintf("%06d", n.Int64())
+	return string(out)
 }
 
 // 隨機重設三組獨立密碼
@@ -205,6 +211,36 @@ func (m *AuthManager) LoginRetryAfter(ip string) time.Duration {
 	return 0
 }
 
+// RecordFailureWithLimit 記錄指定鍵值（如全域預算鍵）的登入失敗次數，達上限時鎖定 60 秒。
+func (m *AuthManager) RecordFailureWithLimit(key string, maxFailures int) {
+	if maxFailures <= 0 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cleanupLocked()
+	now := time.Now()
+	f := m.failures[key]
+	if f != nil && now.Before(f.BlockedUntil) {
+		return
+	}
+	if f == nil {
+		if len(m.failures) >= 4096 {
+			return
+		}
+		f = &loginFailures{Started: now}
+		m.failures[key] = f
+	}
+	if now.Sub(f.Started) >= time.Minute {
+		f.Started = now
+		f.Count = 0
+	}
+	f.Count++
+	if f.Count >= maxFailures {
+		f.BlockedUntil = now.Add(time.Minute)
+	}
+}
+
 func (m *AuthManager) cleanupLocked() {
 	now := time.Now()
 	for t, session := range m.sessions {
@@ -309,6 +345,23 @@ func (m *AuthManager) ValidateToken(token string) (Role, bool) {
 	}
 
 	if time.Now().After(sess.ExpiresAt) {
+		return RoleNone, false
+	}
+
+	return sess.Role, true
+}
+
+// ValidateTokenForIP 驗證 Token 是否有效且來源 IP 與簽發時一致，防止 Token 遭跨 IP 盜用。
+func (m *AuthManager) ValidateTokenForIP(token, clientIP string) (Role, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	sess, exists := m.sessions[token]
+	if !exists {
+		return RoleNone, false
+	}
+
+	if time.Now().After(sess.ExpiresAt) || sess.ClientIP != clientIP {
 		return RoleNone, false
 	}
 

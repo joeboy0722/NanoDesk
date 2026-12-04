@@ -32,7 +32,7 @@ func runWeb(webSubFS fs.FS) {
 	var port int
 	var flagPwd string
 	bindIP := flag.String("bind", "", "監聽 IP（預設所有網卡；可設 127.0.0.1）")
-	modeHTTPS := flag.Bool("https", false, "啟用記憶體自簽 HTTPS 模式 (預設為純 HTTP 模式)")
+	modeHTTPS := flag.Bool("https", true, "啟用記憶體自簽 HTTPS 加密模式 (預設啟用；設為 -https=false 僅供受信任本機測試)")
 	flag.IntVar(&port, "port", 8080, "服務監聽埠號 (支援 --port 或 -port)")
 	flag.IntVar(&port, "p", 8080, "服務監聽埠號簡寫 (支援 -p 或 --p)")
 	flag.StringVar(&flagPwd, "pwd", "", "自訂全權限存取密碼 (支援英文字母、數字與特殊符號)")
@@ -183,13 +183,12 @@ func runWeb(webSubFS fs.FS) {
 			gui.ShowFatalError("NanoDesk - HTTPS 服務異常中止", "HTTPS 伺服器監聽發生錯誤：%v", err)
 		}
 	} else {
-		// 預設：純 HTTP 模式 (零憑證警告，雙軌解碼自適應)
-		fmt.Printf("🌐 已啟動【純 HTTP 模式】(雙軌解碼：WebCodecs / MSE 自適應)\n")
+		// 純 HTTP 模式（使用者明確停用 HTTPS）
+		fmt.Printf("⚠️ 警告：已停用 HTTPS，目前以【純 HTTP 明文模式】運行！密碼與畫面可能遭區網竊聽，僅建議於受信任本機測試使用。\n")
 		fmt.Printf("👉 本機瀏覽器請開: http://localhost:%d\n", port)
 		for _, ip := range ips {
 			fmt.Printf("👉 局域網其他電腦/筆電請開: http://%s:%d\n", ip, port)
 		}
-		fmt.Println("✨ 免裝憑證、免開 HTTPS、開箱即用！")
 		fmt.Println("\n按下 Ctrl+C 可停止服務。")
 
 		if err := (&http.Server{Addr: addr, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, Handler: handler}).ListenAndServe(); err != nil && err != http.ErrServerClosed {

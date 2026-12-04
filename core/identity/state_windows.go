@@ -21,6 +21,7 @@ type Settings struct {
 	RelayTLSOnly     bool   `json:"relay_tls_only"`
 	Server           string `json:"server"`
 	CAFile           string `json:"ca_file,omitempty"`
+	AccessKey        string `json:"access_key,omitempty"`
 	Unattended       bool   `json:"unattended"`
 	ViewPassword     string `json:"view_password,omitempty"`
 	StandardPassword string `json:"standard_password,omitempty"`
@@ -34,9 +35,10 @@ type State struct {
 	Settings   Settings           `json:"settings"`
 	History    []SavedComputer    `json:"history,omitempty"`
 	Path       string             `json:"-"`
-	profile    *appprofile.Profile
-	baseServer string
-	baseCAFile string
+	profile       *appprofile.Profile
+	baseServer    string
+	baseCAFile    string
+	baseAccessKey string
 }
 
 // ApplyProfile overlays only connection settings, retaining their persisted values.
@@ -45,7 +47,7 @@ func (s *State) ApplyProfile(p appprofile.Profile) error {
 		return err
 	}
 	if s.profile == nil {
-		s.baseServer, s.baseCAFile = s.Settings.Server, s.Settings.CAFile
+		s.baseServer, s.baseCAFile, s.baseAccessKey = s.Settings.Server, s.Settings.CAFile, s.Settings.AccessKey
 	}
 	s.profile = &p
 	s.Settings = s.EnforceProfile(s.Settings)
@@ -57,6 +59,9 @@ func (s *State) EnforceProfile(settings Settings) Settings {
 	if s.profile != nil {
 		settings.Server, settings.CAFile = s.profile.Server, ""
 		settings.EmbeddedCA, settings.ServerLocked = s.profile.CAPEM, true
+		if s.profile.AccessKey != "" {
+			settings.AccessKey = s.profile.AccessKey
+		}
 	}
 	return settings
 }
@@ -122,7 +127,7 @@ func LoadPath(path string) (*State, error) {
 func (s *State) Save() error {
 	persisted := *s
 	if s.profile != nil {
-		persisted.Settings.Server, persisted.Settings.CAFile = s.baseServer, s.baseCAFile
+		persisted.Settings.Server, persisted.Settings.CAFile, persisted.Settings.AccessKey = s.baseServer, s.baseCAFile, s.baseAccessKey
 	}
 	b, e := json.Marshal(&persisted)
 	if e != nil {

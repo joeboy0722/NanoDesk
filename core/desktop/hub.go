@@ -947,7 +947,7 @@ func (h *StreamHub) handleClientCommand(client *Client, msgBytes []byte) {
 		switch cmdType {
 		case "auth_token":
 			if token, ok := cmd["token"].(string); ok && token != "" {
-				if role, valid := h.authMgr.ValidateToken(token); valid {
+				if role, valid := h.authMgr.ValidateTokenForIP(token, client.ip); valid {
 					h.mu.Lock()
 					client.token = token
 					client.role = role
@@ -960,6 +960,10 @@ func (h *StreamHub) handleClientCommand(client *Client, msgBytes []byte) {
 			client.safeSendJSON(map[string]interface{}{"type": "auth_fail", "message": "Token 無效或已過期"})
 
 		case "auth_login":
+			if h.authMgr.LoginRetryAfter("web-global") > 0 {
+				client.safeSendJSON(map[string]interface{}{"type": "auth_fail", "message": "登入嘗試過多，請稍後再試"})
+				return
+			}
 			if pwd, ok := cmd["password"].(string); ok && len([]rune(pwd)) <= 64 {
 				if role, token, valid := h.authMgr.AuthenticateByPassword(pwd, client.ip); valid {
 					h.mu.Lock()
@@ -971,6 +975,7 @@ func (h *StreamHub) handleClientCommand(client *Client, msgBytes []byte) {
 					return
 				}
 			}
+			h.authMgr.RecordFailureWithLimit("web-global", 15)
 			client.safeSendJSON(map[string]interface{}{"type": "auth_fail", "message": "密碼錯誤，請重新輸入"})
 		}
 		return // 未授權前拋棄所有其他操作

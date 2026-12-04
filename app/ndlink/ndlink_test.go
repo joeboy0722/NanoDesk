@@ -2,9 +2,11 @@ package ndlink
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -106,13 +108,38 @@ func (s *simConn) SetDeadline(time.Time) error      { return nil }
 func (s *simConn) SetReadDeadline(time.Time) error  { return nil }
 func (s *simConn) SetWriteDeadline(time.Time) error { return nil }
 
-func handshakePair(t *testing.T, connA, connB net.PacketConn) (*Session, *Session) {
+func genIdentity(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()
-	a, err := NewSession(SessionConfig{Caller: true, RelayConn: connA, RelayPeer: simAddr("b")})
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := NewSession(SessionConfig{Caller: false, RelayConn: connB, RelayPeer: simAddr("a")})
+	return pub, priv
+}
+
+func handshakePair(t *testing.T, connA, connB net.PacketConn) (*Session, *Session) {
+	t.Helper()
+	pubA, privA := genIdentity(t)
+	pubB, privB := genIdentity(t)
+	a, err := NewSession(SessionConfig{
+		SessionID:      "test-session-1",
+		LocalIdentity:  privA,
+		RemoteIdentity: pubB,
+		Caller:         true,
+		RelayConn:      connA,
+		RelayPeer:      simAddr("b"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewSession(SessionConfig{
+		SessionID:      "test-session-1",
+		LocalIdentity:  privB,
+		RemoteIdentity: pubA,
+		Caller:         false,
+		RelayConn:      connB,
+		RelayPeer:      simAddr("a"),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,4 +334,153 @@ func TestAudioPacketsDeliverWithoutBlocking(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for audio packet")
 	}
+}
+
+func TestHandshakeRejectsMITMAndInvalidSignature(t *testing.T) {
+	connA, connB := newSimPair(0, false)
+	pubA, privA := genIdentity(t)
+	pubB, privB := genIdentity(t)
+	_, privMITM := genIdentity(t)
+
+	a, err := NewSession(SessionConfig{SessionID: "s1", LocalIdentity: privA, RemoteIdentity: pubB, Caller: true, RelayConn: connA, RelayPeer: simAddr("b")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	b, err := NewSession(SessionConfig{SessionID: "s1", LocalIdentity: privB, RemoteIdentity: pubA, Caller: false, RelayConn: connB, RelayPeer: simAddr("a")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+
+	offerRaw, err := a.CreateOffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 竄改 Offer 公鑰（模擬信令伺服器發動 MITM）
+	var tampered SignalPayload
+	_ = json.Unmarshal(offerRaw, &tampered)
+	tampered.Pub = make([]byte, 32)
+	_, _ = rand.Read(tampered.Pub)
+	badOffer, _ := json.Marshal(tampered)
+	if _, err := b.AcceptOffer(badOffer); err == nil {
+		t.Fatal("accepted offer with tampered public key")
+	}
+	// 使用錯誤私鑰簽章的 Offer 也必須被拒絕
+	tampered.Sig = ed25519.Sign(privMITM, offerSignDigest("s1", tampered.Pub))
+	badOffer2, _ := json.Marshal(tampered)
+	if _, err := b.AcceptOffer(badOffer2); err == nil {
+		t.Fatal("accepted offer signed by MITM key")
+	}
+
+	// 合法 Offer 應通過，接著測試竄改 Answer
+	answerRaw, err := b.AcceptOffer(offerRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ansTampered SignalPayload
+	_ = json.Unmarshal(answerRaw, &ansTampered)
+	ansTampered.Sig[0] ^= 0xff
+	badAnswer, _ := json.Marshal(ansTampered)
+	if err := a.AcceptAnswer(badAnswer); err == nil {
+		t.Fatal("accepted answer with invalid signature")
+	}
+}
+
+func TestReplayWindowIgnoresForgedHighSeq(t *testing.T) {
+	connA, connB := newSimPair(0, false)
+	a, b := handshakePair(t, connA, connB)
+
+	// 注入偽造的高序號封包（含最大 seq 與隨機亂數密文）
+	forged := make([]byte, wireHeaderSize+32+gcmTagSize)
+	binary.BigEndian.PutUint64(forged[0:8], ^uint64(0))
+	forged[8] = kindData
+	_, _ = rand.Read(forged[wireHeaderSize:])
+	_, _ = connA.WriteTo(forged, simAddr("b"))
+	time.Sleep(30 * time.Millisecond)
+
+	got := make(chan []byte, 1)
+	b.Channel("control").OnMessage(func(m DataMessage) {
+		got <- m.Data
+	})
+	if err := a.Channel("control").Send([]byte("still-alive")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case m := <-got:
+		if string(m) != "still-alive" {
+			t.Fatalf("unexpected payload: %q", m)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("forged high-seq packet broke legitimate session")
+	}
+}
+
+func TestDataChannelClosesOnOversizedAssembly(t *testing.T) {
+	connA, connB := newSimPair(0, false)
+	a, b := handshakePair(t, connA, connB)
+	_ = a
+
+	ch := b.Channel("control")
+	chunk := make([]byte, 1024)
+	// 連續送出 70 個無 End 旗標的片段（共 70 KiB > 64 KiB 上限）
+	for seq := uint32(1); seq <= 70; seq++ {
+		ch.handleSegment(seq, 0, chunk)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for !b.closed.Load() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !b.closed.Load() {
+		t.Fatal("session was not closed on oversized segment assembly")
+	}
+}
+
+func TestDeferredDirectCandidates(t *testing.T) {
+	connA, connB := newSimPair(0, false)
+	pubA, privA := genIdentity(t)
+	pubB, privB := genIdentity(t)
+	a, err := NewSession(SessionConfig{SessionID: "s-defer", LocalIdentity: privA, RemoteIdentity: pubB, Caller: true, RelayConn: connA, RelayPeer: simAddr("b"), AllowDirect: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	b, err := NewSession(SessionConfig{SessionID: "s-defer", LocalIdentity: privB, RemoteIdentity: pubA, DeferDirectCandidates: true, Caller: false, RelayConn: connB, RelayPeer: simAddr("a"), AllowDirect: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+
+	offerRaw, err := a.CreateOffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	answerRaw, err := b.AcceptOffer(offerRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ans SignalPayload
+	if err := json.Unmarshal(answerRaw, &ans); err != nil {
+		t.Fatal(err)
+	}
+	if len(ans.Candidates) != 0 {
+		t.Fatalf("expected deferred candidates to be omitted from answer, got %v", ans.Candidates)
+	}
+	if err := a.AcceptAnswer(answerRaw); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.PublishDirectCandidates(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		a.mu.Lock()
+		n := len(a.directPeers)
+		a.mu.Unlock()
+		if n > 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("caller did not receive encrypted direct candidates after PublishDirectCandidates")
 }

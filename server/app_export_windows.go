@@ -31,7 +31,7 @@ func exportConfiguredApp(s serverSettings, template, destination string, protect
 	if err != nil {
 		return err
 	}
-	p := appprofile.Profile{Version: 1, Server: s.appURL(), CAPEM: string(b)}
+	p := appprofile.Profile{Version: 1, Server: s.appURL(), CAPEM: string(b), AccessKey: s.AccessKey}
 	if err = p.Validate(); err != nil {
 		return err
 	}

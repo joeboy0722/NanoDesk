@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -95,6 +96,7 @@ type Peer struct {
 	fragments           []byte
 	engine              *Engine
 	sid, id, ip         string
+	remotePub           []byte
 	caller              bool
 	link                *ndlink.Session
 	control, file       *ndlink.DataChannel
@@ -277,7 +279,11 @@ func (e *Engine) run(s identity.Settings) error {
 		return fmt.Errorf("伺服器協定不相容")
 	}
 	public := e.state.Private.Public().(ed25519.PublicKey)
-	if err = c.WriteJSON(protocol.Signal{Type: "register", Version: protocol.Version, Public: public, Signature: ed25519.Sign(e.state.Private, protocol.Proof(m.Nonce))}); err != nil {
+	var accessMAC []byte
+	if s.AccessKey != "" {
+		accessMAC = protocol.AccessProof(s.AccessKey, m.Nonce, public)
+	}
+	if err = c.WriteJSON(protocol.Signal{Type: "register", Version: protocol.Version, Public: public, Signature: ed25519.Sign(e.state.Private, protocol.Proof(m.Nonce)), AccessMAC: accessMAC}); err != nil {
 		return err
 	}
 	m = protocol.Signal{}
@@ -510,6 +516,29 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 	if len(m.Public) != ed25519.PublicKeySize || m.Session == "" {
 		return fmt.Errorf("invalid peer identity")
 	}
+	settings := e.Settings()
+	// TOFU 公鑰釘選檢查：若歷史紀錄已存有此 ID 的公鑰且不符，立即阻擋並自動清除舊紀錄
+	if m.Caller && m.Target != "" {
+		e.mu.Lock()
+		var mismatch bool
+		for _, old := range e.state.History {
+			if old.Server == settings.Server && old.ID == m.Target && len(old.PublicKey) == ed25519.PublicKeySize {
+				if !bytes.Equal(old.PublicKey, m.Public) {
+					mismatch = true
+				}
+				break
+			}
+		}
+		if mismatch {
+			_ = e.state.RemoveComputer(settings.Server, m.Target)
+		}
+		e.mu.Unlock()
+		if mismatch {
+			alert := "安全警告：目標主機（" + m.Target + "）的身分金鑰已變更，疑似遭遇中間人攻擊或伺服器異常！已自動攔截連線並移除該電腦的歷史紀錄與已儲存密碼。若您確認環境安全，請重新手動輸入 ID 連線。"
+			e.emit(Event{Kind: "security_alert", Session: m.Target, Text: alert})
+			return fmt.Errorf("%s", alert)
+		}
+	}
 	e.mu.Lock()
 	old := e.peers[m.Session]
 	if old != nil {
@@ -521,7 +550,6 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 		return fmt.Errorf("連線數已滿")
 	}
 	e.mu.Unlock()
-	settings := e.Settings()
 	var err error
 	var relaySocket *relay.SwitchConn
 	var relayPeer net.Addr
@@ -531,12 +559,20 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 			return err
 		}
 	}
+	var relayConn net.PacketConn
+	if relaySocket != nil {
+		relayConn = relaySocket
+	}
 	allowDirect := !settings.RelayOnly && !settings.RelayTLSOnly
 	link, err := ndlink.NewSession(ndlink.SessionConfig{
-		Caller:      m.Caller,
-		RelayConn:   relaySocket,
-		RelayPeer:   relayPeer,
-		AllowDirect: allowDirect,
+		SessionID:             m.Session,
+		LocalIdentity:         e.state.Private,
+		RemoteIdentity:        ed25519.PublicKey(m.Public),
+		DeferDirectCandidates: !m.Caller && relaySocket != nil,
+		Caller:                m.Caller,
+		RelayConn:             relayConn,
+		RelayPeer:             relayPeer,
+		AllowDirect:           allowDirect,
 	})
 	if err != nil {
 		if relaySocket != nil {
@@ -544,7 +580,7 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 		}
 		return err
 	}
-	p := &Peer{relaySocket: relaySocket, engine: e, sid: m.Session, id: m.Target, ip: m.IP, caller: m.Caller, link: link, fileAck: make(chan fileMeta, 8)}
+	p := &Peer{relaySocket: relaySocket, engine: e, sid: m.Session, id: m.Target, ip: m.IP, remotePub: append([]byte(nil), m.Public...), caller: m.Caller, link: link, fileAck: make(chan fileMeta, 8)}
 	ownerHash := sha256.Sum256(m.Public)
 	p.automationOwner = hex.EncodeToString(ownerHash[:])
 	if m.Caller && e.services.VideoSink != nil {
@@ -705,6 +741,17 @@ func (p *Peer) setControl(d *ndlink.DataChannel) {
 	})
 	d.OnMessage(func(m ndlink.DataMessage) {
 		if len(m.Data) > 0 && m.Data[0] <= 2 {
+			// 未通過授權前，被控端禁止接收分段控制封包，防止耗盡記憶體
+			if !p.caller {
+				p.mu.Lock()
+				c := p.client
+				p.mu.Unlock()
+				h := p.engine.host.Load()
+				if c == nil || h == nil || !h.Authorized(c) {
+					go p.Close()
+					return
+				}
+			}
 			p.mu.Lock()
 			switch m.Data[0] {
 			case 0:

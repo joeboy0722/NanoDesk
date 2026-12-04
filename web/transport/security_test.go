@@ -183,6 +183,7 @@ func uploadRequest(t *testing.T, name, content string) *http.Request {
 	io.WriteString(part, content)
 	writer.Close()
 	r := httptest.NewRequest("POST", "/upload", &body)
+	r.RemoteAddr = "127.0.0.1:1234"
 	r.Header.Set("Content-Type", writer.FormDataContentType())
 	return r
 }
@@ -303,5 +304,36 @@ func TestUploadConfiguredLimitEnforced(t *testing.T) {
 	files, err := os.ReadDir(dir)
 	if err != nil || len(files) != 0 {
 		t.Fatal("oversized upload left files", files, err)
+	}
+}
+
+func TestTokenBoundToIPAndGlobalRateLimit(t *testing.T) {
+	h := testHub(t)
+	c := testClient(t, h, auth.RoleStandard)
+	// 跨 IP 盜用 Token 上傳應回傳 403
+	r := uploadRequest(t, "stolen.txt", "hello")
+	r.RemoteAddr = "203.0.113.99:5555"
+	r.Header.Set("X-Auth-Token", c.token)
+	w := httptest.NewRecorder()
+	h.handleUpload(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for stolen token from different IP, got %d", w.Code)
+	}
+
+	// 多個不同 IP 連續錯誤登入超過全域上限 (15 次) 後，全新 IP 應被 429 擋下
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/auth/login", h.handleLogin)
+	for i := 0; i < 15; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"password":"wrong"}`))
+		req.RemoteAddr = fmt.Sprintf("198.51.100.%d:1234", i+1)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"password":"admin"}`))
+	req.RemoteAddr = "198.51.100.200:1234"
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 from global rate limit, got %d", rec.Code)
 	}
 }

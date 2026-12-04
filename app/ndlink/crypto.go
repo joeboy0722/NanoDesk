@@ -32,7 +32,28 @@ type replayWindow struct {
 	bitmap  [32]uint64
 }
 
-func (w *replayWindow) checkAndAccept(seq uint64) bool {
+func (w *replayWindow) check(seq uint64) bool {
+	if seq == 0 {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.seen {
+		return true
+	}
+	if seq > w.highest {
+		return true
+	}
+	diff := w.highest - seq
+	if diff >= 2048 {
+		return false
+	}
+	word := int(diff / 64)
+	mask := uint64(1) << (diff % 64)
+	return w.bitmap[word]&mask == 0
+}
+
+func (w *replayWindow) accept(seq uint64) bool {
 	if seq == 0 {
 		return false
 	}
@@ -199,7 +220,8 @@ func (c *cryptoState) open(pkt []byte) (kind byte, plaintext []byte, err error) 
 		return 0, nil, errNotReady
 	}
 	seq := binary.BigEndian.Uint64(pkt[0:8])
-	if !c.replay.checkAndAccept(seq) {
+	// 先做唯讀重放檢查，避免未驗簽封包污染視窗狀態
+	if !c.replay.check(seq) {
 		return 0, nil, errReplayPacket
 	}
 	var nonce [12]byte
@@ -209,6 +231,10 @@ func (c *cryptoState) open(pkt []byte) (kind byte, plaintext []byte, err error) 
 	plain, err := aead.Open(nil, nonce[:], pkt[wireHeaderSize:], pkt[0:wireHeaderSize])
 	if err != nil {
 		return 0, nil, err
+	}
+	// 驗證 GCM 標籤通過後才更新重放視窗
+	if !c.replay.accept(seq) {
+		return 0, nil, errReplayPacket
 	}
 	return pkt[8], plain, nil
 }

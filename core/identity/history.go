@@ -17,6 +17,7 @@ type SavedComputer struct {
 	ID            string `json:"id"`
 	Name          string `json:"name,omitempty"`
 	Password      string `json:"password,omitempty"`
+	PublicKey     []byte `json:"public_key,omitempty"`
 	Wallpaper     []byte `json:"wallpaper,omitempty"`
 	LastConnected int64  `json:"last_connected"`
 }
@@ -24,6 +25,9 @@ type SavedComputer struct {
 func (c SavedComputer) Validate() error {
 	if len(c.ID) != 10 || strings.Trim(c.ID, "0123456789") != "" || c.Server == "" {
 		return fmt.Errorf("電腦 ID 或伺服器無效")
+	}
+	if len(c.PublicKey) != 0 && len(c.PublicKey) != 32 {
+		return fmt.Errorf("目標主機身分公鑰長度無效")
 	}
 	if !utf8.ValidString(c.Name) || !utf8.ValidString(c.Password) || strings.ContainsRune(c.Name, 0) || strings.ContainsRune(c.Password, 0) || utf8.RuneCountInString(c.Name) > 80 || utf8.RuneCountInString(c.Password) > 64 || len(c.Wallpaper) > MaxWallpaperBytes {
 		return fmt.Errorf("名稱、密碼或桌布超過限制")
@@ -35,6 +39,7 @@ func (s *State) SavedComputers(server string) []SavedComputer {
 	var out []SavedComputer
 	for _, c := range s.History {
 		if c.Server == server {
+			c.PublicKey = slices.Clone(c.PublicKey)
 			c.Wallpaper = slices.Clone(c.Wallpaper)
 			out = append(out, c)
 		}
@@ -47,6 +52,7 @@ func (s *State) SaveComputer(c SavedComputer) error {
 		return err
 	}
 	before := s.History
+	c.PublicKey = slices.Clone(c.PublicKey)
 	c.Wallpaper = slices.Clone(c.Wallpaper)
 	next := []SavedComputer{c}
 	for _, old := range before {

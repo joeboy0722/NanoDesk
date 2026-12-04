@@ -142,7 +142,7 @@ func (h *StreamHub) CanTransfer(c *Client) bool {
 func (h *StreamHub) Grant(c *Client, token string) bool {
 	h.inputMu.Lock()
 	defer h.inputMu.Unlock()
-	role, ok := h.authMgr.ValidateToken(token)
+	role, ok := h.authMgr.ValidateTokenForIP(token, c.ip)
 	if !ok {
 		return false
 	}

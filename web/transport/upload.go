@@ -34,7 +34,7 @@ func (s sessionReader) Read(p []byte) (int, error) {
 	if err := s.request.Context().Err(); err != nil {
 		return 0, err
 	}
-	if role, ok := s.mgr.ValidateToken(s.token); !ok || role < auth.RoleStandard {
+	if role, ok := s.mgr.ValidateTokenForIP(s.token, requestIP(s.request)); !ok || role < auth.RoleStandard {
 		return 0, fmt.Errorf("連線授權已失效")
 	}
 	return s.Reader.Read(p)
@@ -51,7 +51,7 @@ func (h *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := r.Header.Get("X-Auth-Token")
-	role, ok := h.authMgr.ValidateToken(token)
+	role, ok := h.authMgr.ValidateTokenForIP(token, requestIP(r))
 	if !ok || role < auth.RoleStandard {
 		writeJSONError(w, 403, "未具備檔案傳輸權限")
 		return
@@ -164,7 +164,7 @@ func (h *Server) saveUpload(r *http.Request, token, dir, name string, part io.Re
 	if err = r.Context().Err(); err != nil {
 		return "", err
 	}
-	if role, ok := h.authMgr.ValidateToken(token); !ok || role < auth.RoleStandard {
+	if role, ok := h.authMgr.ValidateTokenForIP(token, requestIP(r)); !ok || role < auth.RoleStandard {
 		return "", fmt.Errorf("連線授權已失效")
 	}
 	return desktop.CommitUpload(tmp.Name(), dir, name)

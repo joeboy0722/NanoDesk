@@ -550,6 +550,12 @@ func main() {
 					updateInbound()
 					inbound, _ = strconv.Atoi(msg.Text)
 					summary()
+				case "security_alert":
+					if pendingTab != "" && msg.Session == pendingID {
+						failPending(msg.Text)
+					}
+					refreshHistory()
+					native.Error(msg.Text)
 				case "signal_error", "connect_error":
 					if pendingTab != "" && (msg.Kind == "signal_error" || msg.Session == pendingID) {
 						failPending(msg.Text)
@@ -636,7 +642,7 @@ func main() {
 					case "auth_success":
 						v.authPending = false
 						v.role = m.Role
-						if err := e.RememberComputer(v.server, v.deviceID, v.attemptPassword); err != nil {
+						if err := e.RememberComputerWithKey(v.server, v.deviceID, v.attemptPassword, e.PeerPublicKey(msg.Session)); err != nil {
 							native.Text(msg.Session, "無法儲存連線紀錄："+err.Error())
 						}
 						v.attemptPassword = nil

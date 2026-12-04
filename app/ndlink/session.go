@@ -1,6 +1,8 @@
 package ndlink
 
 import (
+	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -20,22 +22,28 @@ const (
 	kindVideoFeedback byte = 7
 	kindClose         byte = 8
 	kindAudio         byte = 9
+	kindCandidates    byte = 10
 )
 
 var channelNames = [5]string{"control", "files", "filemeta", "automation", "automation-stop"}
 
 type SignalPayload struct {
 	Pub        []byte   `json:"pub"`
+	Sig        []byte   `json:"sig"`
 	Candidates []string `json:"candidates,omitempty"`
 }
 
 // SessionConfig 設定單一端對端加密連線。
 type SessionConfig struct {
-	Caller     bool
-	RelayConn  net.PacketConn
-	RelayPeer  net.Addr
-	DirectConn net.PacketConn // 若為 nil 且 AllowDirect 為 true，會自動開啟本地 UDP socket
-	AllowDirect bool
+	SessionID             string
+	LocalIdentity         ed25519.PrivateKey
+	RemoteIdentity        ed25519.PublicKey
+	DeferDirectCandidates bool
+	Caller                bool
+	RelayConn             net.PacketConn
+	RelayPeer             net.Addr
+	DirectConn            net.PacketConn // 若為 nil 且 AllowDirect 為 true，會自動開啟本地 UDP socket
+	AllowDirect           bool
 }
 
 // Session 管理 X25519+AES-GCM 加密會話、直連／中繼路徑與 5 條可靠通道及影像軌道。
@@ -67,6 +75,9 @@ type Session struct {
 }
 
 func NewSession(cfg SessionConfig) (*Session, error) {
+	if cfg.SessionID == "" || len(cfg.LocalIdentity) != ed25519.PrivateKeySize || len(cfg.RemoteIdentity) != ed25519.PublicKeySize {
+		return nil, errors.New("無效的端對端身分金鑰或會話識別碼")
+	}
 	cs, err := newCryptoState()
 	if err != nil {
 		return nil, err
@@ -91,9 +102,10 @@ func NewSession(cfg SessionConfig) (*Session, error) {
 			s.ownsDirect = true
 		}
 	}
+	onViolation := func() { go s.Close() }
 	for i, name := range channelNames {
 		highPrio := name != "files"
-		s.channels[i] = newDataChannel(byte(i), name, highPrio, s.emitPacket, nil)
+		s.channels[i] = newDataChannel(byte(i), name, highPrio, s.emitPacket, nil, onViolation)
 	}
 	return s, nil
 }
@@ -188,37 +200,80 @@ func itoa(n int) string {
 	return string(buf[i:])
 }
 
+func offerSignDigest(sessionID string, callerPub []byte) []byte {
+	h := sha256.New()
+	h.Write([]byte("NanoDesk ndlink offer v1\x00"))
+	h.Write([]byte(sessionID))
+	h.Write([]byte{0})
+	h.Write(callerPub)
+	return h.Sum(nil)
+}
+
+func answerSignDigest(sessionID string, callerPub, calleePub []byte) []byte {
+	h := sha256.New()
+	h.Write([]byte("NanoDesk ndlink answer v1\x00"))
+	h.Write([]byte(sessionID))
+	h.Write([]byte{0})
+	h.Write(callerPub)
+	h.Write(calleePub)
+	return h.Sum(nil)
+}
+
 func (s *Session) CreateOffer() ([]byte, error) {
+	sig := ed25519.Sign(s.cfg.LocalIdentity, offerSignDigest(s.cfg.SessionID, s.crypto.pubBytes))
 	return json.Marshal(SignalPayload{
 		Pub:        s.crypto.pubBytes,
+		Sig:        sig,
 		Candidates: s.localCandidates(),
 	})
 }
 
 func (s *Session) AcceptOffer(raw []byte) ([]byte, error) {
-	if err := s.applyRemoteSignal(raw); err != nil {
+	var p SignalPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
+	}
+	if len(p.Pub) != 32 || len(p.Sig) != ed25519.SignatureSize {
+		return nil, errors.New("無效的金鑰交換簽章格式")
+	}
+	if !ed25519.Verify(s.cfg.RemoteIdentity, offerSignDigest(s.cfg.SessionID, p.Pub), p.Sig) {
+		return nil, errors.New("對端 Offer 身分簽章驗證失敗，疑似遭遇中間人攻擊")
+	}
+	if err := s.applyRemoteSignal(p); err != nil {
 		return nil, err
 	}
 	s.startLoops()
+	var cands []string
+	if !s.cfg.DeferDirectCandidates {
+		cands = s.localCandidates()
+	}
+	sig := ed25519.Sign(s.cfg.LocalIdentity, answerSignDigest(s.cfg.SessionID, p.Pub, s.crypto.pubBytes))
 	return json.Marshal(SignalPayload{
 		Pub:        s.crypto.pubBytes,
-		Candidates: s.localCandidates(),
+		Sig:        sig,
+		Candidates: cands,
 	})
 }
 
 func (s *Session) AcceptAnswer(raw []byte) error {
-	if err := s.applyRemoteSignal(raw); err != nil {
+	var p SignalPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return err
+	}
+	if len(p.Pub) != 32 || len(p.Sig) != ed25519.SignatureSize {
+		return errors.New("無效的金鑰交換簽章格式")
+	}
+	if !ed25519.Verify(s.cfg.RemoteIdentity, answerSignDigest(s.cfg.SessionID, s.crypto.pubBytes, p.Pub), p.Sig) {
+		return errors.New("對端 Answer 身分簽章驗證失敗，疑似遭遇中間人攻擊")
+	}
+	if err := s.applyRemoteSignal(p); err != nil {
 		return err
 	}
 	s.startLoops()
 	return nil
 }
 
-func (s *Session) applyRemoteSignal(raw []byte) error {
-	var p SignalPayload
-	if err := json.Unmarshal(raw, &p); err != nil {
-		return err
-	}
+func (s *Session) applyRemoteSignal(p SignalPayload) error {
 	if err := s.crypto.setRemoteKey(p.Pub, s.cfg.Caller); err != nil {
 		return err
 	}
@@ -233,6 +288,22 @@ func (s *Session) applyRemoteSignal(raw []byte) error {
 	s.lastRecvAt = time.Now()
 	s.mu.Unlock()
 	return nil
+}
+
+// PublishDirectCandidates 於授權成功後透過加密通道傳送本機直連候選位址，避免未授權前洩漏內網拓撲。
+func (s *Session) PublishDirectCandidates() error {
+	if s.closed.Load() || s.directConn == nil {
+		return nil
+	}
+	cands := s.localCandidates()
+	if len(cands) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(cands)
+	if err != nil {
+		return err
+	}
+	return s.emitPacket(kindCandidates, raw, true)
 }
 
 func (s *Session) startLoops() {
@@ -452,6 +523,22 @@ func (s *Session) onPacketAccepted(kind byte, plain []byte, src net.Addr, isDire
 				case s.audioCh <- cp:
 				default:
 				}
+			}
+		}
+	case kindCandidates:
+		var cands []string
+		if json.Unmarshal(plain, &cands) == nil && len(cands) > 0 && len(cands) <= 32 {
+			var addrs []net.Addr
+			for _, c := range cands {
+				if udp, err := net.ResolveUDPAddr("udp4", c); err == nil {
+					addrs = append(addrs, udp)
+				}
+			}
+			if len(addrs) > 0 {
+				s.mu.Lock()
+				s.directPeers = addrs
+				s.mu.Unlock()
+				s.sendProbes()
 			}
 		}
 	case kindClose:

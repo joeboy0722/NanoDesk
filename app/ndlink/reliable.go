@@ -32,13 +32,16 @@ type DataMessage struct {
 }
 
 const (
-	reliableMaxFrag  = 1040
-	reliableHdrSize  = 6 // 1B channelID + 4B seq + 1B flags
-	reliableWindow   = 256
-	reliableFlagEnd  = 1 << 0
-	reliableMinRTO   = 100 * time.Millisecond
-	reliableMaxRTO   = 1200 * time.Millisecond
-	reliableAckBytes = 13 // 1B channelID + 4B cumAck + 8B sackBitmap
+	reliableMaxFrag         = 1040
+	reliableHdrSize         = 6 // 1B channelID + 4B seq + 1B flags
+	reliableWindow          = 256
+	reliableFlagEnd         = 1 << 0
+	reliableMinRTO          = 100 * time.Millisecond
+	reliableMaxRTO          = 1200 * time.Millisecond
+	reliableAckBytes        = 13              // 1B channelID + 4B cumAck + 8B sackBitmap
+	reliableMaxMessageBytes = 64 * 1024       // 單一組裝訊息上限 64 KiB
+	reliableMaxDeliverMsgs  = 256             // 待交付佇列筆數上限
+	reliableMaxDeliverBytes = 8 * 1024 * 1024 // 待交付佇列總位元組上限 8 MiB
 )
 
 type reliableSegment struct {
@@ -56,8 +59,9 @@ type DataChannel struct {
 	id       byte
 	label    string
 	highPrio bool
-	emit     func(kind byte, payload []byte, highPrio bool) error
-	wakeAck  func(id byte)
+	emit        func(kind byte, payload []byte, highPrio bool) error
+	wakeAck     func(id byte)
+	onViolation func()
 
 	mu            sync.Mutex
 	state         ChannelState
@@ -78,20 +82,22 @@ type DataChannel struct {
 	ackDirty    bool
 	lastAckAt   time.Time
 
-	deliverMu   sync.Mutex
-	deliverCond *sync.Cond
-	deliverQ    [][]byte
-	closed      atomic.Bool
-	done        chan struct{}
+	deliverMu    sync.Mutex
+	deliverCond  *sync.Cond
+	deliverQ     [][]byte
+	deliverBytes int
+	closed       atomic.Bool
+	done         chan struct{}
 }
 
-func newDataChannel(id byte, label string, highPrio bool, emit func(byte, []byte, bool) error, wakeAck func(byte)) *DataChannel {
+func newDataChannel(id byte, label string, highPrio bool, emit func(byte, []byte, bool) error, wakeAck func(byte), onViolation func()) *DataChannel {
 	d := &DataChannel{
 		id:          id,
 		label:       label,
 		highPrio:    highPrio,
 		emit:        emit,
 		wakeAck:     wakeAck,
+		onViolation: onViolation,
 		state:       ChannelStateConnecting,
 		nextSendSeq: 1,
 		nextRecvSeq: 1,
@@ -174,6 +180,8 @@ func (d *DataChannel) Close() error {
 
 	close(d.done)
 	d.deliverCond.L.Lock()
+	d.deliverQ = nil
+	d.deliverBytes = 0
 	d.deliverCond.Broadcast()
 	d.deliverCond.L.Unlock()
 	return nil
@@ -257,6 +265,7 @@ func (d *DataChannel) handleSegment(seq uint32, flags byte, payload []byte) {
 		}
 	}
 	var readyMsgs [][]byte
+	var addedBytes int
 	for {
 		seg, ok := d.recvBuf[d.nextRecvSeq]
 		if !ok {
@@ -264,12 +273,23 @@ func (d *DataChannel) handleSegment(seq uint32, flags byte, payload []byte) {
 		}
 		delete(d.recvBuf, d.nextRecvSeq)
 		d.nextRecvSeq++
+		if len(d.assembling)+len(seg.payload) > reliableMaxMessageBytes {
+			// 單一訊息超過組裝上限，立即清空緩衝並切斷連線防範 OOM
+			d.assembling = nil
+			d.mu.Unlock()
+			_ = d.Close()
+			if d.onViolation != nil {
+				d.onViolation()
+			}
+			return
+		}
 		d.assembling = append(d.assembling, seg.payload...)
 		if seg.flags&reliableFlagEnd != 0 {
 			msg := make([]byte, len(d.assembling))
 			copy(msg, d.assembling)
 			d.assembling = d.assembling[:0]
 			readyMsgs = append(readyMsgs, msg)
+			addedBytes += len(msg)
 		}
 	}
 	d.ackDirty = true
@@ -277,7 +297,17 @@ func (d *DataChannel) handleSegment(seq uint32, flags byte, payload []byte) {
 
 	if len(readyMsgs) > 0 {
 		d.deliverCond.L.Lock()
+		if len(d.deliverQ)+len(readyMsgs) > reliableMaxDeliverMsgs || d.deliverBytes+addedBytes > reliableMaxDeliverBytes {
+			// 待交付佇列超限，切斷連線防範記憶體耗盡
+			d.deliverCond.L.Unlock()
+			_ = d.Close()
+			if d.onViolation != nil {
+				d.onViolation()
+			}
+			return
+		}
 		d.deliverQ = append(d.deliverQ, readyMsgs...)
+		d.deliverBytes += addedBytes
 		d.deliverCond.Signal()
 		d.deliverCond.L.Unlock()
 	}
@@ -414,6 +444,7 @@ func (d *DataChannel) deliverLoop() {
 		}
 		msg := d.deliverQ[0]
 		d.deliverQ = d.deliverQ[1:]
+		d.deliverBytes -= len(msg)
 		d.deliverCond.L.Unlock()
 
 		d.mu.Lock()

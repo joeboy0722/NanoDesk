@@ -92,6 +92,10 @@ func (p *Peer) setAutomationChannel(d *ndlink.DataChannel) {
 	a.mu.Unlock()
 	p.setupFileChannel(d)
 	d.OnMessage(func(m ndlink.DataMessage) {
+		if !p.caller && p.automationRole() == 0 {
+			// 未通過授權前，被控端拒絕任何自動化通道封包與分段組裝
+			return
+		}
 		isFrag := len(m.Data) > 0 && m.Data[0] <= 2
 		if d.Label() == "automation-stop" && isFrag {
 			return

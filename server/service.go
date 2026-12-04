@@ -84,6 +84,7 @@ func startServer(s serverSettings) (running *runningServer, err error) {
 		}
 	}()
 	h := newHub(r, s.hostname(), s.TURNPort, s.TURNTLSPort)
+	h.accessKey = s.AccessKey
 	if s.RelayPool != nil {
 		pool := relay.NewPool()
 		pool.SetBindingPermission(h.allowBinding)
