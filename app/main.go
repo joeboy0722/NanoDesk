@@ -166,40 +166,37 @@ func main() {
 	views := map[string]*viewState{}
 	mcpUI := newMCPUI(e)
 	defer mcpUI.closeAll()
-	var pendingID, pendingTab string
-	var pendingPassword, pendingServer string
-	var pendingClosed bool
+	var pending pendingConnection
 	var pendingNumber int
 	failPending := func(message string) {
-		if pendingTab != "" && !pendingClosed {
-			native.Text(pendingTab, message)
-			native.Close(pendingTab)
+		if pending.tab != "" {
+			native.Text(pending.tab, message)
+			native.Close(pending.tab)
 		}
-		pendingID, pendingTab, pendingClosed = "", "", false
-		pendingPassword, pendingServer = "", ""
+		pending.clear()
 	}
 	connect := func(id string, saved bool) {
-		if pendingTab != "" {
+		if pending.tab != "" {
 			native.Error("正在等待伺服器確認上一個連線")
 			return
 		}
 		target := strings.NewReplacer(" ", "", "-", "").Replace(id)
-		if err := e.Connect(target); err != nil {
+		pendingNumber++
+		tab := fmt.Sprintf("pending-%d", pendingNumber)
+		if err := e.ConnectAttempt(target, tab); err != nil {
 			native.Error(err.Error())
 			return
 		}
-		pendingNumber++
-		pendingID, pendingTab = target, fmt.Sprintf("pending-%d", pendingNumber)
-		pendingServer, pendingPassword = e.Settings().Server, ""
+		pending.begin(tab, target, e.Settings().Server, time.Now())
 		if saved {
 			for _, c := range e.History() {
 				if c.ID == target {
-					pendingPassword = c.Password
+					pending.password = c.Password
 					break
 				}
 			}
 		}
-		native.Open(pendingTab, pendingID)
+		native.Open(pending.tab, pending.target)
 	}
 	refreshHistory := func() { native.History(e.History()) }
 	var inboundSessions []engine.InboundSession
@@ -324,6 +321,10 @@ func main() {
 			}
 			e.DisplayChanged()
 		default:
+		}
+		if pending.expired(time.Now()) {
+			e.CancelAttempt(pending.tab)
+			failPending("連線逾時，請重新連線")
 		}
 		if time.Now().After(nextInbound) {
 			updateInbound()
@@ -489,8 +490,9 @@ func main() {
 				}
 			case 28:
 				mcpUI.close(ev.Session)
-				if ev.Session == pendingTab {
-					pendingClosed = true
+				if ev.Session == pending.tab {
+					e.CancelAttempt(pending.tab)
+					pending.clear()
 					native.Forget(ev.Session)
 					break
 				}
@@ -540,7 +542,7 @@ func main() {
 					native.MainText(0, msg.Text)
 				case "status":
 					native.MainText(1, msg.Text)
-					if pendingTab != "" && msg.Text != "線上" {
+					if pending.tab != "" && msg.Text != "線上" {
 						failPending(msg.Text)
 					}
 				case "chat":
@@ -551,33 +553,34 @@ func main() {
 					inbound, _ = strconv.Atoi(msg.Text)
 					summary()
 				case "security_alert":
-					if pendingTab != "" && msg.Session == pendingID {
+					if pending.matches(msg.Attempt) {
 						failPending(msg.Text)
 					}
 					refreshHistory()
 					native.Error(msg.Text)
 				case "signal_error", "connect_error":
-					if pendingTab != "" && (msg.Kind == "signal_error" || msg.Session == pendingID) {
+					if pending.matches(msg.Attempt) {
 						failPending(msg.Text)
-					} else {
+					} else if msg.Attempt == "" {
 						native.Error(msg.Text)
 					}
 				case "error":
 					native.Error(msg.Text)
 				case "open":
-					v := &viewState{deviceID: msg.Text, server: e.Settings().Server, numbers: map[string]int{}, clip: e.Settings().Clipboard, clipPublished: clipboard.GetSequenceNumber()}
-					if pendingTab != "" && pendingID == msg.Text {
-						v.autoPassword, v.server = pendingPassword, pendingServer
-						pendingPassword, pendingServer = "", ""
-						tab, cancelled := pendingTab, pendingClosed
-						pendingID, pendingTab, pendingClosed = "", "", false
-						if cancelled || !native.BindSession(tab, msg.Session) {
-							e.Disconnect(msg.Session)
-							break
-						}
-					} else {
-						native.Open(msg.Session, msg.Text)
+					if !pending.matches(msg.Attempt) || pending.target != msg.Text {
+						e.Disconnect(msg.Session)
+						break
 					}
+					v := &viewState{deviceID: msg.Text, server: e.Settings().Server, numbers: map[string]int{}, clip: e.Settings().Clipboard, clipPublished: clipboard.GetSequenceNumber()}
+
+					v.autoPassword, v.server = pending.password, pending.server
+					tab := pending.tab
+					pending.clear()
+					if !native.BindSession(tab, msg.Session) {
+						e.Disconnect(msg.Session)
+						break
+					}
+
 					views[msg.Session] = v
 					summary()
 				case "ready":

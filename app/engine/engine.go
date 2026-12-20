@@ -28,6 +28,7 @@ import (
 )
 
 type Event struct {
+	Attempt             string
 	VideoSession        uint64
 	VideoEpoch          uint64
 	TraceAt             time.Time
@@ -38,6 +39,8 @@ type Event struct {
 	Run                 func()
 }
 type Engine struct {
+	requests            []string
+	pendingRelay        map[string]protocol.Signal
 	transferOnce        sync.Once
 	transfers           *transferManager
 	transferErr         error
@@ -302,6 +305,7 @@ func (e *Engine) run(s identity.Settings) error {
 	err = e.state.Save()
 	if err == nil {
 		e.conn = c
+		e.pendingRelay = make(map[string]protocol.Signal)
 	}
 	e.mu.Unlock()
 	if err != nil {
@@ -313,11 +317,13 @@ func (e *Engine) run(s identity.Settings) error {
 		e.mu.Lock()
 		if e.conn == c {
 			e.conn = nil
+			e.requests = nil
+			e.pendingRelay = nil
 		}
 		e.mu.Unlock()
 		e.DisconnectAll()
 	}()
-	pendingRelay := make(map[string]protocol.Signal)
+
 	for {
 		c.SetReadDeadline(time.Now().Add(60 * time.Second))
 		var m protocol.Signal
@@ -328,16 +334,19 @@ func (e *Engine) run(s identity.Settings) error {
 		case "ping":
 			e.signal(protocol.Signal{Type: "pong"})
 		case "error":
-			e.emit(Event{Kind: "signal_error", Text: m.Error})
+			e.emit(Event{Kind: "signal_error", Attempt: e.takeRequest(), Text: m.Error})
 		case "session":
+			if !e.startSession(&m) {
+				e.signal(protocol.Signal{Type: "close", Session: m.Session})
+				continue
+			}
 			if m.RelayEnabled {
-				pendingRelay[m.Session] = m
 				e.signal(protocol.Signal{Type: "relay_candidates", Session: m.Session})
 				continue
 			}
 			if err = e.newPeer(m); err != nil {
 				if m.Caller {
-					e.emit(Event{Kind: "connect_error", Session: m.Target, Text: err.Error()})
+					e.emit(Event{Kind: "connect_error", Attempt: m.Attempt, Session: m.Target, Text: err.Error()})
 				} else {
 					e.emit(Event{Kind: "error", Text: err.Error()})
 				}
@@ -362,7 +371,7 @@ func (e *Engine) run(s identity.Settings) error {
 				e.armRelayRecovery(p)
 				generation = m.RelayGeneration
 			}
-			if _, ok := pendingRelay[m.Session]; !ok && e.get(m.Session) == nil {
+			if !e.awaitingRelay(m.Session) && e.get(m.Session) == nil {
 				continue
 			}
 			if e.Settings().RelayTLSOnly {
@@ -381,29 +390,30 @@ func (e *Engine) run(s identity.Settings) error {
 				}
 				continue
 			}
-			initial, ok := pendingRelay[m.Session]
+			initial, ok := e.takeRelay(m.Session)
 			if !ok {
 				continue
 			}
-			delete(pendingRelay, m.Session)
+
 			initial.RelayPath = m.RelayPath
 			if initial.RelayPath == nil {
+				e.emit(Event{Kind: "connect_error", Attempt: initial.Attempt, Session: initial.Target, Text: "中繼路徑無效"})
+				e.signal(protocol.Signal{Type: "close", Session: m.Session})
 				continue
 			}
 			if err := e.newPeer(initial); err != nil {
-				e.emit(Event{Kind: "connect_error", Session: initial.Target, Text: err.Error()})
+				e.emit(Event{Kind: "connect_error", Attempt: initial.Attempt, Session: initial.Target, Text: err.Error()})
 				e.signal(protocol.Signal{Type: "close", Session: m.Session})
 			}
 		case "relay_failed":
-			if initial, ok := pendingRelay[m.Session]; ok {
-				delete(pendingRelay, m.Session)
+			if initial, ok := e.takeRelay(m.Session); ok {
 				settings := e.Settings()
 				if !settings.RelayOnly && !settings.RelayTLSOnly {
 					if err := e.newPeer(initial); err == nil {
 						continue
 					}
 				}
-				e.emit(Event{Kind: "connect_error", Session: initial.Target, Text: m.Error})
+				e.emit(Event{Kind: "connect_error", Attempt: initial.Attempt, Session: initial.Target, Text: m.Error})
 				e.signal(protocol.Signal{Type: "close", Session: m.Session})
 			}
 		case "offer", "answer":
@@ -417,7 +427,7 @@ func (e *Engine) run(s identity.Settings) error {
 				}(m)
 			}
 		case "close":
-			delete(pendingRelay, m.Session)
+			e.relayClosed(m.Session)
 			if p := e.get(m.Session); p != nil {
 				p.Close()
 			}
@@ -429,14 +439,24 @@ func (e *Engine) signal(m protocol.Signal) error {
 	defer e.write.Unlock()
 	e.mu.Lock()
 	c := e.conn
+	if c != nil && m.Type == "connect" {
+		e.requests = append(e.requests, m.Attempt)
+	}
 	e.mu.Unlock()
 	if c == nil {
 		return fmt.Errorf("伺服器離線")
 	}
 	c.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	return c.WriteJSON(m)
+	err := c.WriteJSON(m)
+	if err != nil {
+		c.Close()
+	}
+	return err
 }
 func (e *Engine) Connect(id string) error {
+	return e.ConnectAttempt(id, "")
+}
+func (e *Engine) ConnectAttempt(id, attempt string) error {
 	id = strings.ReplaceAll(strings.ReplaceAll(id, " ", ""), "-", "")
 	if len(id) != 10 {
 		return fmt.Errorf("請輸入十位數字 ID")
@@ -446,7 +466,7 @@ func (e *Engine) Connect(id string) error {
 			return fmt.Errorf("ID 只能包含數字")
 		}
 	}
-	return e.signal(protocol.Signal{Type: "connect", Target: id})
+	return e.signal(protocol.Signal{Type: "connect", Target: id, Attempt: attempt})
 }
 func (e *Engine) get(sid string) *Peer { e.mu.Lock(); defer e.mu.Unlock(); return e.peers[sid] }
 func (e *Engine) Command(sid string, b []byte) error {
@@ -535,7 +555,7 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 		e.mu.Unlock()
 		if mismatch {
 			alert := "安全警告：目標主機（" + m.Target + "）的身分金鑰已變更，疑似遭遇中間人攻擊或伺服器異常！已自動攔截連線並移除該電腦的歷史紀錄與已儲存密碼。若您確認環境安全，請重新手動輸入 ID 連線。"
-			e.emit(Event{Kind: "security_alert", Session: m.Target, Text: alert})
+			e.emit(Event{Kind: "security_alert", Attempt: m.Attempt, Session: m.Target, Text: alert})
 			return fmt.Errorf("%s", alert)
 		}
 	}
@@ -678,7 +698,7 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 				}
 			}
 		}()
-		e.emit(Event{Kind: "open", Session: p.sid, Text: p.id})
+		e.emit(Event{Kind: "open", Attempt: m.Attempt, Session: p.sid, Text: p.id})
 		go func() {
 			if er := p.offer(); er != nil {
 				e.emit(Event{Kind: "peer_status", Session: p.sid, Text: er.Error()})

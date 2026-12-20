@@ -147,6 +147,13 @@ func testNativeConnection(t *testing.T, mode string) {
 	}
 	opened := waitEvent(t, a, "open")
 	waitEvent(t, a, "ready")
+	// The two ends open independently. Wait for the sender as well.
+	for {
+		status := waitEvent(t, b, "peer_status")
+		if status.Session == opened.Session && status.Text == "connected" {
+			break
+		}
+	}
 	// No authorization request is sent, so this test never captures the desktop
 	// and never injects input. Exercise both encrypted data channels directly.
 	payload := append([]byte(`{"type":"test","data":"`), bytes.Repeat([]byte("A"), 200000)...)

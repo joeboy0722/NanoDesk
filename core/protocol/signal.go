@@ -23,6 +23,7 @@ type RelayPath struct {
 }
 
 type Signal struct {
+	Attempt         string            `json:"-"` // Local request identifier.
 	RelayGeneration uint64            `json:"relay_generation,omitempty"`
 	RelayTLS        bool              `json:"relay_tls,omitempty"`
 	RelayEnabled    bool              `json:"relay_enabled,omitempty"`
