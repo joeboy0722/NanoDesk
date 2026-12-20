@@ -25,29 +25,32 @@ import (
 )
 
 type viewState struct {
-	deviceID        string
-	server          string
-	autoPassword    string
-	attemptPassword *string
-	authPending     bool
-	myID            string
-	controller      bool
-	active          bool
-	clip            bool
-	clipBatch       bool
-	clipAllowed     atomic.Bool
-	clipGeneration  atomic.Uint64
-	clipPublished   uint32
-	clipErrorSeq    uint32
-	clipError       string
-	clipSync        clipboard.SyncSender
-	clipControls    uint8
-	clipV           bool
-	monitors        []capture.Monitor
-	current         int
-	numbers         map[string]int
-	next            int
-	role            int
+	statsAt, pingAt     time.Time
+	samples, videoBytes uint64
+	videoStats          string
+	deviceID            string
+	server              string
+	autoPassword        string
+	attemptPassword     *string
+	authPending         bool
+	myID                string
+	controller          bool
+	active              bool
+	clip                bool
+	clipBatch           bool
+	clipAllowed         atomic.Bool
+	clipGeneration      atomic.Uint64
+	clipPublished       uint32
+	clipErrorSeq        uint32
+	clipError           string
+	clipSync            clipboard.SyncSender
+	clipControls        uint8
+	clipV               bool
+	monitors            []capture.Monitor
+	current             int
+	numbers             map[string]int
+	next                int
+	role                int
 }
 
 func (v *viewState) setClipboardAllowed(allowed bool) {
@@ -350,6 +353,18 @@ func main() {
 			case 59:
 				mcpUI.closingTabs[ev.Session] = true
 				mcpUI.jobs(ev.Session, true)
+			case 61:
+				if v := views[ev.Session]; v != nil && v.role > 0 {
+					now := time.Now()
+					frames, bytes := e.VideoCounters(ev.Session)
+					if elapsed := now.Sub(v.statsAt).Seconds(); !v.statsAt.IsZero() && elapsed > 0 {
+						v.videoStats = fmt.Sprintf("%.1f FPS · %.2f Mbps", float64(frames-v.samples)/elapsed, float64(bytes-v.videoBytes)*8/elapsed/1e6)
+						native.Panel(ev.Session, v.videoStats, false)
+					}
+					v.samples, v.videoBytes, v.statsAt = frames, bytes, now
+					v.pingAt = now
+					send(ev.Session, map[string]any{"type": "video_ping", "text": strconv.FormatInt(now.UnixNano(), 10)})
+				}
 			case 60:
 				if err := e.SetAudioEnabled(ev.Session, ev.A != 0); err != nil {
 					native.Text(ev.Session, "音訊無法啟用："+err.Error())
@@ -621,6 +636,7 @@ func main() {
 					var m struct {
 						Type, ID, Name, Color, Message, Text, Data, Shape string
 						clipboard.Snapshot
+						Loss         uint32
 						Role         int
 						Monitors     []capture.Monitor
 						Current      int
@@ -638,6 +654,10 @@ func main() {
 						break
 					}
 					switch m.Type {
+					case "video_pong":
+						if m.Text == strconv.FormatInt(v.pingAt.UnixNano(), 10) && v.videoStats != "" {
+							native.Panel(msg.Session, fmt.Sprintf("%s\r\n往返 %d ms · 丟包 %.1f%%", v.videoStats, time.Since(v.pingAt).Milliseconds(), float64(m.Loss)*100/255), false)
+						}
 					case "source_frame_state":
 						native.SourceState(msg.Session, m.Reused)
 					case "cursor_shape":
@@ -645,6 +665,7 @@ func main() {
 					case "auth_success":
 						v.authPending = false
 						v.role = m.Role
+
 						if err := e.RememberComputerWithKey(v.server, v.deviceID, v.attemptPassword, e.PeerPublicKey(msg.Session)); err != nil {
 							native.Text(msg.Session, "無法儲存連線紀錄："+err.Error())
 						}

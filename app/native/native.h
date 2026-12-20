@@ -74,6 +74,8 @@ void ND_DecoderReset(void *);
 void ND_SourceState(const char*,int);
 void ND_CursorShape(const char *session, const char *shape);
 void ND_TestVideoWindow(const char*,int);
+int ND_TestText(unsigned char*,int,int);
+unsigned char* ND_DecoderPixels(void*);
 #ifdef __cplusplus
 }
 #endif

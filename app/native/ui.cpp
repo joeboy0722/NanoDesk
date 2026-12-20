@@ -86,6 +86,8 @@ struct Remote {
     bool toolbarVisible = true;
     ULONGLONG toolbarLastHover = 0;
     double zoom = 0;
+    int quality = 1;
+    std::wstring videoStats;
     int scrollX = 0, scrollY = 0, monitorScroll = 0, sourceWidth = 0, sourceHeight = 0;
     RECT restore = {};
     LONG_PTR style = 0;
@@ -991,6 +993,11 @@ static void menu(Remote *r, int id, HWND button) {
         AppendMenuW(m, MF_STRING, 5, L"200%");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING, 6, L"全螢幕 / 還原");
+        HMENU quality = CreatePopupMenu();
+        const wchar_t* modes[] = {L"自動", L"流暢", L"平衡", L"高清", L"原畫（靜態無損）"};
+        for (int i = 0; i < 5; ++i)
+            AppendMenuW(quality, MF_STRING | (r->quality == i + 1 ? MF_CHECKED : 0), 11 + i, modes[i]);
+        AppendMenuW(m, MF_POPUP | (r->authenticated ? 0 : MF_GRAYED), (UINT_PTR)quality, L"直連畫質");
     }
     if (id == 211) {
         AppendMenuW(m, MF_STRING, 1, L"取得／接管主控權");
@@ -1021,7 +1028,10 @@ static void menu(Remote *r, int id, HWND button) {
     if (!choice)
         return;
     if (id == 210) {
-        if (choice == 6) {
+        if (choice >= 11 && choice <= 15) {
+            r->quality = choice - 10;
+            command(r, std::string(R"({"type":"video_quality","quality":)") + std::to_string(r->quality) + "}");
+        } else if (choice == 6) {
             fullscreen(r);
         } else {
             double scales[] = {0, 0, 1, .5, 1.5, 2};
@@ -1280,7 +1290,8 @@ static std::wstring connectionDetails(Remote *r) {
                           : r->role == 1 ? L"僅觀看"
                                          : L"未授權";
     return L"遠端 ID：" + r->targetID + L"\r\n" + r->info + L"\r\n角色：" + role + L"\r\n螢幕數量：" +
-           std::to_wstring(r->screens.size());
+           std::to_wstring(r->screens.size()) + L"\r\n" +
+           std::to_wstring(r->sourceWidth) + L" × " + std::to_wstring(r->sourceHeight) + L"\r\n" + r->videoStats;
 }
 static void openPanel(Remote *r, bool members) {
     HWND &h = members ? r->membersPanel : r->infoPanel;
@@ -1327,6 +1338,8 @@ static LRESULT CALLBACK remoteProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     case WM_TIMER:
         if (w == 2) { updateFullscreenToolbar(r); return 0; }
+        if (w == 1 && r->authenticated && !r->ended && IsWindowVisible(r->infoPanel))
+            push(61, r->sid);
         if (IsWindowVisible(h) && r->authenticated && !r->ended && GetTickCount64() - r->lastFrame > 4000) {
             SetWindowTextW(r->status, r->sourceReused ? L"來源畫面暫未更新" : L"畫面停滯，正在等待恢復…");
             r->noticeUntil = GetTickCount64();
@@ -2466,6 +2479,7 @@ extern "C" void ND_Authenticated(const char *sid, int role) {
         return;
     r->role = role;
     r->authenticated = true;
+    command(r, std::string(R"({"type":"video_quality","quality":)") + std::to_string(r->quality) + "}");
     r->phase = L"已連線";
     EnableWindow(r->chatButton, TRUE);
     refreshTab(r);
@@ -2615,7 +2629,7 @@ extern "C" void ND_Panel(const char *sid, const char *s, int members) {
     if (members)
         r->members = wide(s);
     else
-        r->info = wide(s);
+        r->videoStats = wide(s);
     HWND panel = members ? r->membersPanel : r->infoPanel;
     if (IsWindow(panel))
         SetWindowTextW(GetDlgItem(panel, 400), members ? r->members.c_str() : connectionDetails(r).c_str());

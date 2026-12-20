@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"kvm/core/detail"
 	"kvm/core/streamtrace"
 	"time"
 )
@@ -116,6 +117,10 @@ func (e *Engine) deliverVideo(p *Peer, data []byte, frame uint64) {
 	if r.session != p.videoGeneration {
 		return
 	}
+	data, meta := detail.Split(data)
+	if len(data) == 0 {
+		return
+	}
 	key := annexKeyframe(data)
 	if key {
 		streamtrace.Emit(streamtrace.Event{Stage: "idr.received", Object: p.traceObject(), Frame: frame, Generation: r.epoch})
@@ -123,7 +128,7 @@ func (e *Engine) deliverVideo(p *Peer, data []byte, frame uint64) {
 	if r.stage == 1 && !key {
 		return
 	}
-	event := Event{Kind: "video", Session: p.sid, Data: data, TraceAt: time.Now(), TraceFrame: frame, TraceObject: p.traceObject(), VideoSession: r.session, VideoEpoch: r.epoch}
+	event := Event{Kind: "video", Detail: meta, Session: p.sid, Data: data, TraceAt: time.Now(), TraceFrame: frame, TraceObject: p.traceObject(), VideoSession: r.session, VideoEpoch: r.epoch}
 	if e.services.VideoSink.Submit(event) {
 		if key && r.stage != 0 {
 			r.stage = 2

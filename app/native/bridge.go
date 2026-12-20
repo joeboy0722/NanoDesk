@@ -275,3 +275,13 @@ func SourceState(sid string, reused bool) {
 	}
 	C.ND_SourceState(p, value)
 }
+
+func testText(pixels []byte, width, height int) bool {
+	return C.ND_TestText((*C.uchar)(unsafe.Pointer(&pixels[0])), C.int(width), C.int(height)) != 0
+}
+func decoderPixels(d unsafe.Pointer, n int) []byte {
+	return unsafe.Slice((*byte)(unsafe.Pointer(C.ND_DecoderPixels(d))), n)
+}
+func testPixels(d unsafe.Pointer, n int) []byte {
+	return C.GoBytes(unsafe.Pointer(C.ND_DecoderPixels(d)), C.int(n))
+}

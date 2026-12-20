@@ -636,20 +636,25 @@ func (h *StreamHub) targetVideoBitrateLocked() int {
 		// 1080p gets 8 Mbps; smaller displays retain the existing 3.5 Mbps floor.
 		target = int(max(int64(3500), min(int64(12000), int64(m.Width)*int64(m.Height)*8000/(1920*1080))))
 	}
+	limit := int(^uint(0) >> 1)
 	for c := range h.clients {
 		if h.validLocked(c) {
+			if profile, ok := c.conn.(interface{ VideoTarget(int, int) int }); ok && h.currentMonitor >= 0 && h.currentMonitor < len(h.monitors) {
+				m := h.monitors[h.currentMonitor]
+				target = max(target, profile.VideoTarget(m.Width, m.Height))
+			}
 			if budget, ok := c.conn.(interface{ VideoBitrateKbps() int }); ok {
 				if kbps := budget.VideoBitrateKbps(); kbps > 0 {
-					target = min(target, kbps)
+					limit = min(limit, kbps)
 				}
 			}
 		}
 	}
-	return target
+	return min(target, limit)
 }
 
 // 廣播二進位視訊流封包至所有客戶端 (快照派發，非阻塞零等待)
-func (h *StreamHub) broadcast(data []byte) {
+func (h *StreamHub) broadcast(data []byte, frame *capture.Frame, rate int) {
 	h.mu.Lock()
 	clients := make([]*Client, 0, len(h.clients))
 	for c := range h.clients {
@@ -660,7 +665,13 @@ func (h *StreamHub) broadcast(data []byte) {
 	h.mu.Unlock()
 
 	for _, c := range clients {
-		if c.enqueueFrame(data) {
+		packet := data
+		if enhancer, ok := c.conn.(interface {
+			EnhanceVideo([]byte, []byte, int, int, int) []byte
+		}); ok {
+			packet = enhancer.EnhanceVideo(data, frame.Data, frame.Width, frame.Height, rate)
+		}
+		if c.enqueueFrame(packet) {
 			h.requestKeyframe()
 		}
 	}
@@ -770,6 +781,7 @@ func (h *StreamHub) startStreamingLoop() {
 	var sourceStateAt time.Time
 	var sourceReused bool
 	var sourceEpoch uint64
+	var pacer VideoPacer
 
 	for {
 		select {
@@ -887,8 +899,8 @@ func (h *StreamHub) startStreamingLoop() {
 		// The encoder's bitrate is a target, not an absolute bound for arbitrary
 		// pixels. Slow capture BEFORE encoding the next frame when output is
 		// expensive; dropping encoded reference frames would break the GOP.
-		delay := max(time.Second/30, videoFrameDelay(len(nalu), bitrateKbps))
-		nextFrameAt = productionDeadline(cycleStarted, len(nalu), bitrateKbps)
+		delay := pacer.Interval(len(nalu), bitrateKbps)
+		nextFrameAt = cycleStarted.Add(delay)
 		if !timer.Stop() {
 			select {
 			case <-timer.C:
@@ -919,7 +931,7 @@ func (h *StreamHub) startStreamingLoop() {
 		copy(packet[5:], nalu)
 
 		// 4. 廣播推送至所有連線瀏覽器
-		h.broadcast(packet)
+		h.broadcast(packet, frame, bitrateKbps)
 	}
 }
 

@@ -58,6 +58,15 @@ static void BGRA_To_NV12(const BYTE* bgra, BYTE* nv12, int srcW, int srcH, int d
             yRow[i] = (BYTE)(y < 0 ? 0 : (y > 255 ? 255 : y));
 
             if ((j % 2 == 0) && (i % 2 == 0)) {
+                // Average chroma over the full 2x2 footprint, including ClearType edges.
+                const BYTE* next = bgra + size_t(std::min(j + 1, srcH - 1)) * srcW * 4;
+                int left = i * 4, right = std::min(i + 1, srcW - 1) * 4;
+                auto average = [&](int c) {
+                    return (row[left+c] + row[right+c] + next[left+c] + next[right+c] + 2) / 4;
+                };
+                b = average(0);
+                g = average(1);
+                r = average(2);
                 int u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
                 int v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
 

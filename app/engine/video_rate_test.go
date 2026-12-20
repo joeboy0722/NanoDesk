@@ -86,3 +86,34 @@ func TestVideoBudgetModerateLossReducesRateWithoutOscillation(t *testing.T) {
 		t.Fatalf("unstable path recovered too early: %d", got)
 	}
 }
+
+func TestNegotiatedQualityAndRecovery(t *testing.T) {
+	p := &Peer{}
+	p.directVideoPath.Store(true)
+	if p.VideoTarget(1920, 1080) != 0 {
+		t.Fatal("legacy path changed")
+	}
+	for i, want := range []int{20000, 5500, 10000, 24000, 32000} {
+		p.quality.Store(int32(i + 1))
+		if got := p.VideoTarget(1920, 1080); got != want || p.VideoBitrateKbps() != want {
+			t.Fatalf("mode %d: %d", i+1, got)
+		}
+	}
+	p.quality.Store(1)
+	if p.VideoTarget(3840, 2160) != 80000 {
+		t.Fatal("4K budget")
+	}
+	ceiling := p.VideoTarget(1920, 1080)
+	now := time.Now()
+	p.videoRate.observe(now, ceiling, 64)
+	p.videoRate.observe(now.Add(time.Second), ceiling, 0)
+	p.videoRate.observe(now.Add(3*time.Second), ceiling, 0)
+	if got := p.VideoBitrateKbps(); got != 13333 {
+		t.Fatalf("direct recovery=%d", got)
+	}
+	p.directVideoPath.Store(false)
+	p.relayBudgetMbps.Store(5)
+	if p.VideoTarget(1920, 1080) != 0 || p.VideoBitrateKbps() != 3500 {
+		t.Fatal("quality exceeded relay budget")
+	}
+}

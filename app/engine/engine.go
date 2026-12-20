@@ -21,6 +21,7 @@ import (
 	"kvm/core/audio"
 	"kvm/core/auth"
 	"kvm/core/desktop"
+	"kvm/core/detail"
 	"kvm/core/identity"
 	"kvm/core/protocol"
 	"kvm/core/relay"
@@ -28,6 +29,7 @@ import (
 )
 
 type Event struct {
+	Detail              []byte
 	Attempt             string
 	VideoSession        uint64
 	VideoEpoch          uint64
@@ -77,6 +79,10 @@ type Services struct {
 	ReceiveDirectory func() (string, error)
 }
 type Peer struct {
+	quality             atomic.Int32
+	resolutionRate      atomic.Int64
+	lastLoss            atomic.Uint32
+	detailSender        detail.Sender
 	automationOwner     string
 	automation          automationPeer
 	videoGeneration     uint64
@@ -712,6 +718,7 @@ func (e *Engine) newPeer(m protocol.Signal) error {
 			}
 		})
 		link.OnFeedback(func(fractionLost uint8, totalLost uint32, wantKeyframe bool) {
+			p.lastLoss.Store(uint32(fractionLost))
 			if totalLost > 0 || fractionLost > 0 {
 				streamtrace.Emit(streamtrace.Event{Stage: "rtcp.report", Object: p.traceObject(), Value: int64(fractionLost), Result: int64(totalLost)})
 				p.videoRate.observe(time.Now(), p.configuredVideoBitrateKbps(), fractionLost)
@@ -863,7 +870,10 @@ func (p *Peer) send(b []byte) error {
 }
 func (p *Peer) handle(b []byte) {
 	e := p.engine
-	var msg struct{ Type, Password, Text string }
+	var msg struct {
+		Type, Password, Text string
+		Quality              int32
+	}
 	if json.Unmarshal(b, &msg) != nil {
 		return
 	}
@@ -954,6 +964,17 @@ func (p *Peer) handle(b []byte) {
 		e.automationBind(p, func() bool { return e.host.Load().Grant(c, token) })
 		return
 	}
+	if msg.Type == "video_quality" && e.host.Load().Authorized(c) {
+		if msg.Quality >= 1 && msg.Quality <= 5 {
+			p.quality.Store(msg.Quality)
+		}
+		return
+	}
+	if msg.Type == "video_ping" && e.host.Load().Authorized(c) && len(msg.Text) <= 24 {
+		reply, _ := json.Marshal(map[string]any{"type": "video_pong", "text": msg.Text, "loss": p.lastLoss.Load()})
+		p.send(reply)
+		return
+	}
 	if msg.Type == "session_chat" {
 		if ValidChat(msg.Text) && e.host.Load().Authorized(c) && p.allowChat() {
 			e.emit(Event{Kind: "chat", Session: p.sid, Text: msg.Text})
@@ -1006,6 +1027,9 @@ func (p *Peer) VideoBitrateKbps() int {
 func (p *Peer) configuredVideoBitrateKbps() int {
 	// A reserved fallback relay is not necessarily the selected ICE path.
 	if p.directVideoPath.Load() {
+		if rate := p.resolutionRate.Load(); rate > 0 {
+			return int(rate)
+		}
 		return 12000
 	}
 	mbps := p.relayBudgetMbps.Load()

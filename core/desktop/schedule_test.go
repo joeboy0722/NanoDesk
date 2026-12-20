@@ -180,3 +180,21 @@ func TestProducerCancelsBudgetAndResetsAfterIdle(t *testing.T) {
 		t.Fatal("rebuild did not reset deadline")
 	}
 }
+
+func TestDirectKeyframePacing(t *testing.T) {
+	var p VideoPacer
+	first := p.Interval(600000, 20000)
+	if first > 55*time.Millisecond || first < time.Second/30 {
+		t.Fatal(first)
+	}
+	elapsed := first
+	for i := 1; i < 60; i++ {
+		elapsed += p.Interval(600000, 20000)
+	}
+	if elapsed < 60*240*time.Millisecond-250*time.Millisecond {
+		t.Fatal("unbounded bandwidth debt")
+	}
+	if p.Interval(14875, 3500) != 34*time.Millisecond || p.debt != 0 {
+		t.Fatal("rate transition carried debt")
+	}
+}

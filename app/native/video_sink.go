@@ -2,6 +2,7 @@ package native
 
 import (
 	"kvm/app/engine"
+	"kvm/core/detail"
 	"kvm/core/streamtrace"
 	"runtime"
 	"sync"
@@ -216,6 +217,7 @@ func (w *videoWorker) run() {
 	}
 	defer testDecoderClose(decoder)
 	var decoderEpoch uint64
+	var corrections detail.Receiver
 	for {
 		w.mu.Lock()
 		if w.closed {
@@ -248,12 +250,13 @@ func (w *videoWorker) run() {
 		}
 		if decoderEpoch != e.VideoEpoch {
 			decoderReset(decoder)
+			corrections = detail.Receiver{}
 			decoderEpoch = e.VideoEpoch
 		}
 		decoderTag(decoder, e.TraceFrame)
 		streamtrace.Emit(streamtrace.Event{Stage: "viewer.decoder_link", Object: e.TraceObject, Frame: e.TraceFrame, Value: int64(streamtrace.NativeObject(uint64(uintptr(decoder))))})
 		streamtrace.Emit(streamtrace.Event{Stage: "viewer.queue_age", Object: e.TraceObject, Frame: e.TraceFrame, DurationUS: time.Since(e.TraceAt).Microseconds()})
-		result, _, _ := testDecoderFeed(decoder, e.Data)
+		result, width, height := testDecoderFeed(decoder, e.Data)
 		if result < 0 {
 			w.mu.Lock()
 			w.stats.Errors++
@@ -270,6 +273,11 @@ func (w *videoWorker) run() {
 			continue
 		}
 		if result > 0 {
+			if len(e.Detail) > 0 {
+				corrections.Apply(e.Detail, decoderPixels(decoder, width*height*4), width, height)
+			} else {
+				corrections = detail.Receiver{}
+			}
 			w.mu.Lock()
 			w.stats.Decoded++
 			now := time.Now()

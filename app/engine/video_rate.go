@@ -46,8 +46,12 @@ func (v *videoRateController) observe(now time.Time, ceiling int, fractionLost u
 		v.healthySince = now
 		return
 	}
-	if current < ceiling && now.Sub(v.healthySince) >= 10*time.Second && now.Sub(v.changed) >= 5*time.Second {
-		v.target.Store(int64(min(ceiling, current+max(100, current/10))))
+	interval, step := 10*time.Second, max(100, current/10)
+	if ceiling > 12000 {
+		interval, step = 2*time.Second, max(1000, current/3)
+	}
+	if current < ceiling && now.Sub(v.healthySince) >= interval && now.Sub(v.changed) >= interval {
+		v.target.Store(int64(min(ceiling, current+step)))
 		v.changed = now
 		v.healthySince = now
 	}

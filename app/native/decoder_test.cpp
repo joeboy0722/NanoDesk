@@ -1,3 +1,4 @@
+#include <string>
 #include "decoder.h"
 #include "native.h"
 #include "decoder_input.h"
@@ -44,3 +45,38 @@ extern "C" void ND_TestDecoderClose(void *p) {
 
 extern "C" void ND_TestDecoderTrace(void* p,unsigned long long frame){if(p)((Decoder*)p)->traceInputFrame=frame;}
 extern "C" void ND_DecoderReset(void* p){if(p)((Decoder*)p)->reset();}
+
+extern "C" unsigned char* ND_DecoderPixels(void* p) {
+    return static_cast<Decoder*>(p)->bgra.data();
+}
+extern "C" int ND_TestText(unsigned char* pixels, int width, int height) {
+    BITMAPINFO bi = {};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = width;
+    bi.bmiHeader.biHeight = -height;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    void* bits = nullptr;
+    HDC dc = CreateCompatibleDC(nullptr);
+    HBITMAP bitmap = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bitmap) {DeleteDC(dc);return 0;}
+    auto old = SelectObject(dc, bitmap);
+    memset(bits, 255, width*height*4);
+    auto font = CreateFontW(-14,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft JhengHei");
+    auto previous = SelectObject(dc,font);
+    for(int y=0;y<height;y+=21) {
+        SetTextColor(dc, y%2 ? RGB(28,61,181) : RGB(35,35,35));
+        for(int x=0;x<width;x+=320) {
+            std::wstring line = std::to_wstring(y*width+x)+L"  未末 日目 土士 認證 0O1Il 文字測試";
+            TextOutW(dc,x,y,line.data(),int(line.size()));
+        }
+    }
+    GdiFlush();
+    memcpy(pixels,bits,width*height*4);
+    SelectObject(dc,previous);
+    SelectObject(dc,old);
+    DeleteObject(font);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    return 1;
+}
