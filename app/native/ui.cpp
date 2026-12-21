@@ -2606,6 +2606,8 @@ extern "C" void ND_Close(const char *sid) {
     if (!r)
         return;
     if (r->hwnd) {
+        if (r->fullscreen)
+            fullscreen(r);
         bool wasAuthenticated = r->authenticated;
         r->ended = true;
         r->authenticated = false;
