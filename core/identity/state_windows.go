@@ -28,6 +28,11 @@ type Settings struct {
 	AdminPassword    string `json:"admin_password,omitempty"`
 	UploadGiB        int64  `json:"upload_gib"`
 	Clipboard        bool   `json:"clipboard"`
+	FullRemoteAuth   bool   `json:"full_remote_auth"`
+	GlobalMCPPort    int    `json:"global_mcp_port,omitempty"`
+	GlobalMCPToken   string `json:"global_mcp_token,omitempty"`
+	SessionMCPPort   int    `json:"session_mcp_port,omitempty"`
+	SessionMCPToken  string `json:"session_mcp_token,omitempty"`
 }
 type State struct {
 	Private    ed25519.PrivateKey `json:"private"`
@@ -100,7 +105,7 @@ func Load() (*State, error) {
 	return LoadPath(filepath.Join(dir, "NanoDesk", "state.bin"))
 }
 func LoadPath(path string) (*State, error) {
-	s := &State{Path: path, Settings: Settings{UploadGiB: 1, Clipboard: true}}
+	s := &State{Path: path, Settings: Settings{UploadGiB: 1, Clipboard: true, GlobalMCPPort: 27910, SessionMCPPort: 27911}}
 	b, e := os.ReadFile(path)
 	if os.IsNotExist(e) {
 		_, s.Private, e = ed25519.GenerateKey(rand.Reader)
@@ -121,6 +126,12 @@ func LoadPath(path string) (*State, error) {
 	}
 	if len(s.Private) != ed25519.PrivateKeySize {
 		return nil, fmt.Errorf("invalid device key")
+	}
+	if s.Settings.GlobalMCPPort == 0 {
+		s.Settings.GlobalMCPPort = 27910
+	}
+	if s.Settings.SessionMCPPort == 0 {
+		s.Settings.SessionMCPPort = 27911
 	}
 	return s, nil
 }

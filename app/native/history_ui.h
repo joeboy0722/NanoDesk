@@ -4,10 +4,11 @@ struct HistoryCard {
     std::wstring name, password;
     std::vector<unsigned char> pixels;
     int width = 0, height = 0;
+    bool allowAI = false;
 };
 static std::vector<HistoryCard> historyCards, pendingHistory;
 static int historyScroll = 0, historySelected = -1;
-static HWND historyEditor = nullptr, historyNameEdit, historyPasswordEdit;
+static HWND historyEditor = nullptr, historyNameEdit, historyPasswordEdit, historyAllowAICheck;
 static std::string historyEditID, historyEditServer;
 
 static int historyColumns(int width) { return std::max(1, width / S(240)); }
@@ -44,8 +45,9 @@ static LRESULT CALLBACK historyEditProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     switch(msg) {
     case WM_COMMAND:
         if (LOWORD(w)==IDOK) {
+            bool allowAI = SendMessageW(historyAllowAICheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
             push(43,"","{\"server\":"+escape(wide(historyEditServer.c_str()))+",\"id\":"+escape(wide(historyEditID.c_str()))+",\"name\":"+escape(text(historyNameEdit))+
-                          ",\"password\":"+escape(text(historyPasswordEdit))+"}");
+                          ",\"password\":"+escape(text(historyPasswordEdit))+",\"allow_ai\":"+std::string(allowAI?"true":"false")+"}");
             DestroyWindow(h);
         } else if (LOWORD(w)==IDCANCEL) DestroyWindow(h);
         return 0;
@@ -62,7 +64,7 @@ static void historyEdit(int index) {
     historyEditServer=card.server;
     RECT owner; GetWindowRect(mainWindow,&owner);
     historyEditor=CreateWindowExW(WS_EX_CONTROLPARENT,L"NDHistoryEdit",L"編輯電腦 · 名稱與密碼",
-                      WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,owner.left+S(100),owner.top+S(100),S(440),S(300),
+                      WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,owner.left+S(100),owner.top+S(100),S(440),S(340),
                       mainWindow,nullptr,instance,nullptr);
     label(historyEditor,(L"電腦 ID　"+wide(card.id.c_str())).c_str(),24,18,380,24);
     label(historyEditor,L"名稱",24,54,370,22);
@@ -71,8 +73,10 @@ static void historyEdit(int index) {
     label(historyEditor,L"連線密碼（留空即不儲存密碼）",24,122,370,22);
     historyPasswordEdit=control(historyEditor,L"EDIT",card.password.c_str(),WS_BORDER | ES_AUTOHSCROLL | ES_PASSWORD | WS_TABSTOP,702,24,148,370,30);
     SendMessageW(historyPasswordEdit,EM_SETLIMITTEXT,64,0);
-    control(historyEditor,L"BUTTON",L"取消",WS_TABSTOP,IDCANCEL,184,204,100,34);
-    control(historyEditor,L"BUTTON",L"儲存",WS_TABSTOP | BS_DEFPUSHBUTTON,IDOK,294,204,100,34);
+    historyAllowAICheck=control(historyEditor,L"BUTTON",L"允許 AI 主動連線（完全遠端授權）",BS_AUTOCHECKBOX | WS_TABSTOP,703,24,190,370,28);
+    SendMessageW(historyAllowAICheck,BM_SETCHECK,card.allowAI?BST_CHECKED:BST_UNCHECKED,0);
+    control(historyEditor,L"BUTTON",L"取消",WS_TABSTOP,IDCANCEL,184,244,100,34);
+    control(historyEditor,L"BUTTON",L"儲存",WS_TABSTOP | BS_DEFPUSHBUTTON,IDOK,294,244,100,34);
     ShowWindow(historyEditor,SW_SHOW); SetFocus(historyNameEdit);
 }
 static void historyMenu(int index, POINT at) {
@@ -132,6 +136,7 @@ static LRESULT CALLBACK historyProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             std::wstring id=wide(c.id.c_str());
             if(id.size()==10) { id.insert(7,L" "); id.insert(4,L" "); id.insert(1,L" "); }
             if(!c.password.empty()) id+=L"　· 已儲存密碼";
+            if(c.allowAI) id+=L" · AI";
             title.top+=S(24); title.bottom=box.bottom-S(5);
             SelectObject(dc,smallFont); SetTextColor(dc,highContrast?GetSysColor(COLOR_WINDOWTEXT):muted);
             DrawTextW(dc,id.c_str(),-1,&title,DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
@@ -189,9 +194,9 @@ static LRESULT CALLBACK historyProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     return DefWindowProcW(h,msg,w,l);
 }
 extern "C" void ND_HistoryBegin() { pendingHistory.clear(); }
-extern "C" void ND_HistoryAdd(const char *server,const char *id,const char *name,const char *password,const unsigned char *pixels,int width,int height) {
+extern "C" void ND_HistoryAdd(const char *server,const char *id,const char *name,const char *password,const unsigned char *pixels,int width,int height,int allowAI) {
     if(pendingHistory.size()>=100) return;
-    HistoryCard c; c.server=server; c.id=id; c.name=wide(name); c.password=wide(password);
+    HistoryCard c; c.server=server; c.id=id; c.name=wide(name); c.password=wide(password); c.allowAI=allowAI!=0;
     if(pixels && width>0 && height>0 && width<=480 && height<=270) {
         c.width=width; c.height=height; c.pixels.assign(pixels,pixels+width*height*4);
     }

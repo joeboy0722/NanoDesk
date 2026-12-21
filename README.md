@@ -11,14 +11,15 @@
 
 原有 `NanoDesk.exe` 不由新建置覆寫。操作與部署分別見 [Web 說明](web/README.md)、[APP 說明](app/README.md)、[伺服器說明](server/README.md)。
 
-最新預發行為 [v0.16.0](https://github.com/joeboy0722/NanoDesk/releases/tag/v0.16.0)，新增被控端系統音訊即時串流與工具列音量開關、遠端滑鼠游標型態即時同步（含前景畫布免點擊即時 hover）、對話視窗新訊息非鎖定頂置通知，以及修正伺服器與 App 端信令 `ReadJSON` 結構重用導致的反向連線異常。完整內容與驗證限制見 [發行說明](RELEASE-NOTES-v0.16.0.md)及 [MCP 操作說明](MCP.md)。建議兩端 APP 與伺服器一併更新至 v0.16.0；使用鎖定畫面服務者也需更新本機服務。
+最新預發行為 [v0.16.4](https://github.com/joeboy0722/NanoDesk/releases/tag/v0.16.4)，新增雙 MCP 無人值守模式（於「設定 → AI 與雙 MCP」啟用完全遠端授權後，常駐啟動 Global MCP 與 Session MCP 並支援裝置級 AI 連線授權與人工緊急停止鎖定），並延續 v0.16.x 雙向身分驗證、直連靜態畫質補償、系統音訊串流與游標同步。完整內容與驗證限制見 [發行說明](docs/RELEASE-NOTES-v0.16.4.md)及 [MCP 操作說明](docs/MCP.md)。建議兩端 APP 與伺服器同步更新；使用鎖定畫面服務者也需更新本機服務。
 
 ## 使用手冊與快速開始
 
 - [App 使用手冊](app/README.md) 包含首次連線、角色、多人／多主機、雙向剪貼簿、檔案傳輸與疑難排解。
 - [伺服器使用手冊](server/README.md) 包含憑證、端點池、多網卡、Port／NAT、容量、熱套用與備份。
 - [Web 使用說明](web/README.md) 適用於獨立的 Web 版本。
-- [MCP 操作說明](MCP.md) 包含 AI 客戶端連線、24 個工具、人工授權、角色限制、Shell 工作與檔案續傳。
+- [MCP 操作說明](docs/MCP.md) 包含 AI 客戶端雙 MCP 設定、24 個操作工具、Global MCP 連線管理、人工授權、角色限制、Shell 工作與檔案續傳。
+- [技術文件目錄](docs/) 包含各版本發行說明、[雙 MCP 研究報告](docs/NANODESK_DUAL_MCP_RESEARCH.md) 與診斷測試紀錄。
 
 1. 開啟 `NanoDesk-Server.exe`，設定 App 可達的 IP／網域、相符的 TLS 憑證及 ID 資料庫。
 2. 啟用「中繼端點池」，設定本機綁定 IP、公布位址、UDP Port 及容量，向下捲動確認預設組及端點啟用，再儲存並啟動。
@@ -38,7 +39,7 @@ App 與伺服器使用協定版本 2；首次從舊協定升級時須一起更�
 
 串流改用完整產生週期的 deadline timer，原生觀看端按工作階段獨立解碼，並加入有界 RTP 組幀、來源時間 RTP 時鐘及 IDR 恢復世代管理。主機傳送佇列溢位時會保留當前新 IDR，降低不必要的恢復等待；頻寬保護仍會在壅塞時降低更新率。
 
-診斷預設關閉，設定 `NANODESK_STREAM_TRACE_DIR` 後輸出有界非同步 JSONL，不保存畫面、H.264 內容或登入密碼。使用方法見 [串流量測指南](STREAM-TRACE.md)，修正與實測限制見 [本機驗證](STREAM-FIX-RESULTS.md)及[遠端驗收](STREAM-FIX-REMOTE-RESULTS.md)。目前遠端約 23 FPS，TLS 長測仍有超過 500ms 的停頓，尚未達全部效能驗收目標。
+診斷預設關閉，設定 `NANODESK_STREAM_TRACE_DIR` 後輸出有界非同步 JSONL，不保存畫面、H.264 內容或登入密碼。使用方法見 [串流量測指南](docs/STREAM-TRACE.md)，修正與實測限制見 [本機驗證](docs/STREAM-FIX-RESULTS.md)及[遠端驗收](docs/STREAM-FIX-REMOTE-RESULTS.md)。目前遠端約 23 FPS，TLS 長測仍有超過 500ms 的停頓，尚未達全部效能驗收目標。
 
 ## 建置與驗證
 
@@ -53,7 +54,7 @@ node --test tests/frontend.test.cjs
 
 建置產生三個 release EXE，強制檢查 Web 小於 8,000,000 bytes，並產生 `BUILD-SIZES.txt` 體積及 SHA-256 報告。APP 也以 8 MB 為目標，目前完整版本超過此目標；未為達標刪除功能。
 
-測試包含真實本機 TLS 登錄、加密直連／中繼／僅 TLS 中繼、合成 H.264 畫面、人工核准與角色限制、假輸入裝置、暫存目錄檔案傳輸及撤權，不會把測試鍵鼠事件注入目前桌面。既有 GDI 真實擷取測試另需可存取的互動桌面。結果與待實機驗收項目見 [驗證紀錄](TESTING.md)。
+測試包含真實本機 TLS 登錄、加密直連／中繼／僅 TLS 中繼、合成 H.264 畫面、人工核准與角色限制、假輸入裝置、暫存目錄檔案傳輸及撤權，不會把測試鍵鼠事件注入目前桌面。既有 GDI 真實擷取測試另需可存取的互動桌面。結果與待實機驗收項目見 [驗證紀錄](docs/TESTING.md)。
 
 ## 授權
 

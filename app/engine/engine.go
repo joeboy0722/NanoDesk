@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -176,6 +177,20 @@ func (e *Engine) apply(s identity.Settings) error {
 	}
 	return desktop.SetUploadLimit(s.UploadGiB)
 }
+func randomMCPToken() string {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b[:])
+}
+
+func (e *Engine) SignalingOnline() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.conn != nil
+}
+
 func (e *Engine) Settings() identity.Settings {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -205,6 +220,41 @@ func (e *Engine) SaveSettings(s identity.Settings) error {
 	}
 	e.mu.Lock()
 	old := e.state.Settings
+	if s.GlobalMCPToken == "" {
+		s.GlobalMCPToken = old.GlobalMCPToken
+	}
+	if s.SessionMCPToken == "" {
+		s.SessionMCPToken = old.SessionMCPToken
+	}
+	if !s.FullRemoteAuth {
+		if s.GlobalMCPPort == 0 {
+			s.GlobalMCPPort = old.GlobalMCPPort
+		}
+		if s.SessionMCPPort == 0 {
+			s.SessionMCPPort = old.SessionMCPPort
+		}
+		if s.GlobalMCPPort == 0 {
+			s.GlobalMCPPort = 27910
+		}
+		if s.SessionMCPPort == 0 {
+			s.SessionMCPPort = 27911
+		}
+	} else {
+		if s.GlobalMCPPort < 1024 || s.GlobalMCPPort > 65535 || s.SessionMCPPort < 1024 || s.SessionMCPPort > 65535 {
+			e.mu.Unlock()
+			return fmt.Errorf("完全遠端授權模式下，Global MCP 與 Session MCP 必須指定 1024-65535 的固定連接埠")
+		}
+		if s.GlobalMCPPort == s.SessionMCPPort {
+			e.mu.Unlock()
+			return fmt.Errorf("Global MCP 與 Session MCP 不可使用相同連接埠")
+		}
+		if s.GlobalMCPToken == "" {
+			s.GlobalMCPToken = randomMCPToken()
+		}
+		if s.SessionMCPToken == "" {
+			s.SessionMCPToken = randomMCPToken()
+		}
+	}
 	e.state.Settings = s
 	if err := e.state.Save(); err != nil {
 		e.state.Settings = old

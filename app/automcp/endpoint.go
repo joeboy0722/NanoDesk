@@ -41,23 +41,34 @@ type Config struct {
 	Request func()
 }
 type Endpoint struct {
-	mu         sync.Mutex
-	transition sync.Mutex
-	cfg        Config
-	state      State
-	grant      string
-	generation uint64
-	revision   uint64
-	stopDone   chan struct{}
-	inflight   int
-	active     context.Context
-	cancel     context.CancelFunc
-	server     *http.Server
-	listener   net.Listener
-	URL, Token string
-	done       chan struct{}
-	httpSlots  chan struct{}
-	once       sync.Once
+	mu          sync.Mutex
+	transition  sync.Mutex
+	cfg         Config
+	state       State
+	grant       string
+	generation  uint64
+	revision    uint64
+	stopDone    chan struct{}
+	inflight    int
+	active      context.Context
+	cancel      context.CancelFunc
+	server      *http.Server
+	listener    net.Listener
+	URL, Token  string
+	done        chan struct{}
+	httpSlots   chan struct{}
+	once        sync.Once
+	alwaysOn    bool
+	humanLocked bool
+}
+
+// AlwaysOnConfig 設定常駐 Session MCP 的固定連接埠與持久化憑證。
+type AlwaysOnConfig struct {
+	Port    int
+	Token   string
+	Remote  Remote
+	Changed func(State)
+	Request func()
 }
 
 func randomID() string {
@@ -98,20 +109,152 @@ func Open(cfg Config) (*Endpoint, error) {
 	ep.changed()
 	return ep, nil
 }
-func (e *Endpoint) protect(next http.Handler) http.Handler {
+// OpenAlwaysOn 啟動固定 Port 與 Token 的常駐 Session MCP Server，初始為 offline 狀態。
+func OpenAlwaysOn(cfg AlwaysOnConfig) (*Endpoint, error) {
+	if cfg.Remote == nil || cfg.Port < 1024 || cfg.Port > 65535 || cfg.Token == "" {
+		return nil, fmt.Errorf("INVALID_SESSION_MCP_CONFIGURATION")
+	}
+	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.Port)))
+	if err != nil {
+		return nil, fmt.Errorf("SESSION_MCP_PORT_CONFLICT (%d): %w", cfg.Port, err)
+	}
+	ep := &Endpoint{
+		cfg:       Config{Port: cfg.Port, Remote: cfg.Remote, Changed: cfg.Changed, Request: cfg.Request},
+		listener:  listener,
+		Token:     cfg.Token,
+		done:      make(chan struct{}),
+		httpSlots: make(chan struct{}, 16),
+		state:     State{Status: "offline", Message: "尚未連線至遠端裝置"},
+		alwaysOn:  true,
+	}
+	ep.URL = "http://" + listener.Addr().String() + "/mcp"
+	srv := newMCPServer("NanoDesk-Session", "0.1.1")
+	ep.tools(srv)
+	ep.server = &http.Server{Handler: ep.protect(srv), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	go func() { _ = ep.server.Serve(listener) }()
+	go ep.heartbeat()
+	ep.changed()
+	return ep, nil
+}
+
+// AttachSession 將已通過遠端驗證的 Session 綁定至常駐 Session MCP，並在 autoApprove 時自動完成本機授權。
+func (e *Endpoint) AttachSession(sid, remoteID string, autoApprove bool) error {
+	if sid == "" || remoteID == "" {
+		return fmt.Errorf("INVALID_SESSION")
+	}
+	e.DetachSession("切換遠端工作階段")
+
+	e.mu.Lock()
+	if e.humanLocked {
+		e.mu.Unlock()
+		return fmt.Errorf("HUMAN_STOPPED_LOCKED: 人員已緊急停止 AI 控制，請先由使用者解除停止狀態")
+	}
+	remote := e.cfg.Remote
+	e.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	raw, err := remote.AutomationCall(ctx, sid, "", 0, "hello", nil)
+	if err != nil {
+		return err
+	}
+	var hello struct {
+		Role    int `json:"role"`
+		Version int `json:"version"`
+	}
+	if json.Unmarshal(raw, &hello) != nil || hello.Version != 1 || hello.Role < 1 {
+		return fmt.Errorf("REMOTE_NOT_AUTHENTICATED")
+	}
+
+	e.mu.Lock()
+	if e.state.Status == "closed" {
+		e.mu.Unlock()
+		return fmt.Errorf("MCP_CLOSED")
+	}
+	if e.humanLocked {
+		e.mu.Unlock()
+		return fmt.Errorf("HUMAN_STOPPED_LOCKED: 人員已緊急停止 AI 控制，請先由使用者解除停止狀態")
+	}
+	e.revision++
+	e.cfg.Session = sid
+	e.cfg.RemoteID = remoteID
+	e.grant = ""
+	e.generation = 0
+	e.state = State{Status: "waiting", RemoteID: remoteID, Role: hello.Role, Message: "等待授權"}
+	if autoApprove {
+		e.state.Status = "pending"
+		e.state.Message = "自動完成本機授權中"
+	}
+	e.mu.Unlock()
+	e.changed()
+
+	if autoApprove {
+		return e.Approve(true)
+	}
+	return nil
+}
+
+// DetachSession 解除當前綁定的遠端 Session（保留 HTTP Listener 繼續運行），並取消所有進行中的 RPC。
+func (e *Endpoint) DetachSession(message string) {
+	e.mu.Lock()
+	if e.state.Status == "closed" {
+		e.mu.Unlock()
+		return
+	}
+	prevSession := e.cfg.Session
+	prevGrant := e.grant
+	wasActive := e.state.Status == "active" || e.state.Status == "granting"
+	e.revision++
+	if e.cancel != nil {
+		e.cancel()
+		e.cancel = nil
+	}
+	e.cfg.Session = ""
+	e.cfg.RemoteID = ""
+	e.grant = ""
+	e.generation = 0
+	e.state = State{Status: "offline", Message: message}
+	remote := e.cfg.Remote
+	e.mu.Unlock()
+	e.changed()
+
+	if wasActive && prevSession != "" && prevGrant != "" && remote != nil {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = remote.AutomationStop(ctx, prevSession, prevGrant)
+		}()
+	}
+}
+
+// SetHumanLock 設定或解除「人工緊急停止」鎖定狀態。
+func (e *Endpoint) SetHumanLock(locked bool) {
+	e.mu.Lock()
+	e.humanLocked = locked
+	e.mu.Unlock()
+}
+
+// HumanLocked 回傳目前是否處於人工緊急停止鎖定狀態。
+func (e *Endpoint) HumanLocked() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.humanLocked
+}
+
+func protectHTTP(addr func() string, expectedToken string, slots chan struct{}, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil || host != "127.0.0.1" || r.Host != e.listener.Addr().String() {
+		if err != nil || host != "127.0.0.1" || r.Host != addr() {
 			http.Error(w, "loopback only", http.StatusForbidden)
 			return
 		}
-		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+e.listener.Addr().String() {
+		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+addr() {
 			http.Error(w, "invalid origin", http.StatusForbidden)
 			return
 		}
 		auth := r.Header.Get("Authorization")
 		token := strings.TrimPrefix(auth, "Bearer ")
-		if !strings.HasPrefix(auth, "Bearer ") || subtle.ConstantTimeCompare([]byte(token), []byte(e.Token)) != 1 {
+		if !strings.HasPrefix(auth, "Bearer ") || subtle.ConstantTimeCompare([]byte(token), []byte(expectedToken)) != 1 {
 			http.Error(w, "bearer token required", http.StatusUnauthorized)
 			return
 		}
@@ -120,8 +263,8 @@ func (e *Endpoint) protect(next http.Handler) http.Handler {
 			return
 		}
 		select {
-		case e.httpSlots <- struct{}{}:
-			defer func() { <-e.httpSlots }()
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
 		default:
 			http.Error(w, "MCP busy", http.StatusTooManyRequests)
 			return
@@ -131,6 +274,10 @@ func (e *Endpoint) protect(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+func (e *Endpoint) protect(next http.Handler) http.Handler {
+	return protectHTTP(func() string { return e.listener.Addr().String() }, e.Token, e.httpSlots, next)
+}
 func (e *Endpoint) State() State { e.mu.Lock(); defer e.mu.Unlock(); return e.state }
 func (e *Endpoint) changed() {
 	if f := e.cfg.Changed; f != nil {
@@ -139,8 +286,11 @@ func (e *Endpoint) changed() {
 }
 func (e *Endpoint) Request() State {
 	e.mu.Lock()
-	if e.state.Status == "closed" || e.state.Status == "closing" || e.state.Status == "pending" || e.state.Status == "active" || e.state.Status == "granting" {
+	if e.humanLocked || e.cfg.Session == "" || e.state.Status == "offline" || e.state.Status == "closed" || e.state.Status == "closing" || e.state.Status == "pending" || e.state.Status == "active" || e.state.Status == "granting" {
 		s := e.state
+		if e.humanLocked {
+			s.Message = "人員已緊急停止控制，請先由使用者解除停止狀態"
+		}
 		e.mu.Unlock()
 		return s
 	}
@@ -170,9 +320,13 @@ func (e *Endpoint) Approve(approved bool) error {
 	e.transition.Lock()
 	defer e.transition.Unlock()
 	e.mu.Lock()
-	if e.state.Status != "pending" {
+	if e.state.Status != "pending" || e.cfg.Session == "" {
 		e.mu.Unlock()
 		return fmt.Errorf("NO_PENDING_REQUEST")
+	}
+	if approved && e.humanLocked {
+		e.mu.Unlock()
+		return fmt.Errorf("HUMAN_STOPPED_LOCKED: 人員已緊急停止 AI 控制，請先由使用者解除停止狀態")
 	}
 	if !approved {
 		e.state.Status = "denied"
@@ -182,6 +336,7 @@ func (e *Endpoint) Approve(approved bool) error {
 		return nil
 	}
 	revision := e.revision
+	sid := e.cfg.Session
 	grant := randomID()[:32]
 	e.grant = grant
 	e.state.Status = "granting"
@@ -189,7 +344,7 @@ func (e *Endpoint) Approve(approved bool) error {
 	e.changed()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	generation, err := e.cfg.Remote.AutomationGrant(ctx, e.cfg.Session, grant)
+	generation, err := e.cfg.Remote.AutomationGrant(ctx, sid, grant)
 	e.mu.Lock()
 	if e.revision != revision || e.state.Status != "granting" {
 		e.mu.Unlock()
@@ -224,6 +379,7 @@ func (e *Endpoint) stop(status, message string, revision *uint64) {
 		e.cancel()
 		e.cancel = nil
 	}
+	sid := e.cfg.Session
 	grant := e.grant
 	done := make(chan struct{})
 	e.stopDone = done
@@ -233,11 +389,14 @@ func (e *Endpoint) stop(status, message string, revision *uint64) {
 	e.changed()
 	go func() {
 		defer close(done)
+		if sid == "" {
+			return
+		}
 		e.transition.Lock()
 		defer e.transition.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		_ = e.cfg.Remote.AutomationStop(ctx, e.cfg.Session, grant)
+		_ = e.cfg.Remote.AutomationStop(ctx, sid, grant)
 	}()
 }
 func (e *Endpoint) Close() {
@@ -262,9 +421,18 @@ func (e *Endpoint) BeginClose() {
 	e.mu.Unlock()
 	e.changed()
 }
+func (e *Endpoint) sessionID() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.cfg.Session
+}
 func (e *Endpoint) call(ctx context.Context, role int, action string, args any) (json.RawMessage, error) {
 	return e.invoke(ctx, role, func(ctx context.Context, grant string, generation uint64) (json.RawMessage, error) {
-		return e.cfg.Remote.AutomationCall(ctx, e.cfg.Session, grant, generation, action, args)
+		sid := e.sessionID()
+		if sid == "" {
+			return nil, fmt.Errorf("REMOTE_OFFLINE")
+		}
+		return e.cfg.Remote.AutomationCall(ctx, sid, grant, generation, action, args)
 	})
 }
 func (e *Endpoint) invoke(ctx context.Context, role int, fn func(context.Context, string, uint64) (json.RawMessage, error)) (json.RawMessage, error) {
@@ -301,6 +469,9 @@ func (e *Endpoint) invoke(ctx context.Context, role int, fn func(context.Context
 	return data, err
 }
 func controlFailure(state State) error {
+	if state.Status == "offline" {
+		return fmt.Errorf("REMOTE_OFFLINE: %s", state.Message)
+	}
 	if state.Status == "interrupted" {
 		return fmt.Errorf("CONTROL_INTERRUPTED: %s", state.Message)
 	}
@@ -315,13 +486,13 @@ func (e *Endpoint) renewHeartbeat() {
 		e.mu.Unlock()
 		return
 	}
-	grant, generation, revision, active := e.grant, e.generation, e.revision, e.active
+	sid, grant, generation, revision, active := e.cfg.Session, e.grant, e.generation, e.revision, e.active
 	e.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	stop := context.AfterFunc(active, cancel)
 	defer stop()
-	raw, err := e.cfg.Remote.AutomationCall(ctx, e.cfg.Session, grant, generation, "heartbeat", nil)
+	raw, err := e.cfg.Remote.AutomationCall(ctx, sid, grant, generation, "heartbeat", nil)
 	var value struct {
 		Role int `json:"role"`
 	}

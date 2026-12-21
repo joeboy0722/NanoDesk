@@ -28,12 +28,13 @@ void ND_TestFullscreen(const char*);
 int ND_TestMCPBorderReady(const char*);
 int ND_Wallpaper(unsigned char*, int, int);
 void ND_HistoryBegin(void);
-void ND_HistoryAdd(const char*,const char*,const char*,const char*,const unsigned char*,int,int);
+void ND_HistoryAdd(const char*,const char*,const char*,const char*,const unsigned char*,int,int,int);
 void ND_HistoryEnd(void);
 int ND_Poll(NDEvent *);
 void ND_MainText(int which, const char *text);
 void ND_Settings(const char *server, const char *ca, int unattended, const char *v, const char *s,
-                 const char *a, int64_t limit, int clipboard, int relay, int tlsOnly, int locked);
+                 const char *a, int64_t limit, int clipboard, int relay, int tlsOnly, int locked,
+                 int fullRemoteAuth, int globalPort, int sessionPort, const char *dualMCPConfig);
 void ND_DesktopService(int,int,int,int,const char*);
 void ND_InboundBegin(void);
 void ND_InboundAdd(const char *session, const char *device, const char *role, int controller);

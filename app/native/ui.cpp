@@ -48,6 +48,7 @@ static int settingsScroll;
 static HWND mainWindow, tabs, gear, closeTab, idText, statusText, targetEdit, inboundText, category,
     saveSettings;
 static HWND serverEdit, caEdit, viewEdit, standardEdit, adminEdit, limitEdit, unattendedCheck, clipboardCheck;
+static HWND fullRemoteAuthCheck, globalPortEdit, sessionPortEdit, dualMCPConfigEdit, unlockEmergencyStopBtn;
 static HWND caBrowse, connectionNotice;
 static HWND desktopServiceStatus, installDesktopService, removeDesktopService, startupCheck;
 static bool serverLocked = false;
@@ -707,9 +708,14 @@ static void save(bool close) {
                     ",\"upload_gib\":" + utf8(text(limitEdit)) + ",\"clipboard\":" +
                     (SendMessageW(clipboardCheck, BM_GETCHECK, 0, 0) == BST_CHECKED ? "true" : "false") + "}";
     int mode = int(SendMessageW(modeCombo, CB_GETCURSEL, 0, 0));
+    int gp = _wtoi(text(globalPortEdit).c_str());
+    int sp = _wtoi(text(sessionPortEdit).c_str());
     s.pop_back();
     s += ",\"relay_only\":" + std::string(mode > 0 ? "true" : "false") +
-         ",\"relay_tls_only\":" + std::string(mode == 2 ? "true" : "false") + "}";
+         ",\"relay_tls_only\":" + std::string(mode == 2 ? "true" : "false") +
+         ",\"full_remote_auth\":" + std::string(SendMessageW(fullRemoteAuthCheck, BM_GETCHECK, 0, 0) == BST_CHECKED ? "true" : "false") +
+         ",\"global_mcp_port\":" + std::to_string(gp) +
+         ",\"session_mcp_port\":" + std::to_string(sp) + "}";
     push(10, "", s, close ? 1 : 0);
 }
 static void settingsField(HWND h, int cat) {
@@ -798,7 +804,7 @@ static void buildMain(HWND h) {
                                   S(24), S(442), S(632), S(132), h, nullptr, instance, nullptr);
     homeControls = {connectTitle, homeHint, targetEdit, connectButton, idCaption, idText, copyID, statusText, inboundText, historyTitle, historyPane};
     category = control(h, L"LISTBOX", L"", LBS_NOTIFY | WS_TABSTOP, 108, 28, 72, 154, 320);
-    for (auto s : {L"一般", L"連線與伺服器", L"安全與授權", L"剪貼簿與檔案", L"關於"})
+    for (auto s : {L"一般", L"連線與伺服器", L"安全與授權", L"剪貼簿與檔案", L"AI 與雙 MCP", L"關於"})
         SendMessageW(category, LB_ADDSTRING, 0, (LPARAM)s);
     SendMessageW(category, LB_SETCURSEL, 0, 0);
     settingsControls.push_back(category);
@@ -859,11 +865,26 @@ static void buildMain(HWND h) {
     settingsField(label(settingsPane, L"每批傳輸上限（GiB）", 204, 150, 410, 24), 3);
     limitEdit = control(settingsPane, L"EDIT", L"1", WS_BORDER | ES_NUMBER | WS_TABSTOP, 1208, 204, 184, 200, 30);
     settingsField(limitEdit, 3);
+    fullRemoteAuthCheck = control(settingsPane, L"BUTTON", L"啟用完全遠端授權（雙 MCP 常駐，僅限已允許裝置）",
+                                  BS_AUTOCHECKBOX | WS_TABSTOP, 1211, 204, 76, 440, 28);
+    settingsField(fullRemoteAuthCheck, 4);
+    settingsField(label(settingsPane, L"Global MCP 連接埠（1024-65535）", 204, 118, 240, 24), 4);
+    globalPortEdit = control(settingsPane, L"EDIT", L"27910", WS_BORDER | ES_NUMBER | WS_TABSTOP, 1212, 204, 148, 200, 30);
+    settingsField(globalPortEdit, 4);
+    settingsField(label(settingsPane, L"Session MCP 連接埠（1024-65535）", 454, 118, 240, 24), 4);
+    sessionPortEdit = control(settingsPane, L"EDIT", L"27911", WS_BORDER | ES_NUMBER | WS_TABSTOP, 1213, 454, 148, 200, 30);
+    settingsField(sessionPortEdit, 4);
+    settingsField(label(settingsPane, L"雙 MCP 用戶端設定（儲存並啟用後產生）", 204, 196, 440, 24), 4);
+    dualMCPConfigEdit = control(settingsPane, L"EDIT", L"", WS_BORDER | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP,
+                                1215, 204, 224, 450, 140);
+    settingsField(dualMCPConfigEdit, 4);
+    unlockEmergencyStopBtn = control(settingsPane, L"BUTTON", L"解除 AI 緊急停止鎖定", WS_TABSTOP, 1214, 204, 380, 220, 34);
+    settingsField(unlockEmergencyStopBtn, 4);
     settingsField(label(settingsPane,
                         L"NanoDesk APP\nWindows 10 / 11 x64\n\n原生 Win32 介面、H.264 桌面影像\n固定 "
                         L"ID、直連優先、中繼備援\n\nMIT License",
                         204, 84, 420, 240),
-                  4);
+                  5);
     showPage();
 }
 static void layout(Remote *r) {
@@ -2119,7 +2140,9 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         else if (id==1303 && HIWORD(w)==BN_CLICKED) push(48,"","",SendMessageW(startupCheck,BM_GETCHECK,0,0)==BST_CHECKED);
         else if (id == 1210 && HIWORD(w) == BN_CLICKED && !serverLocked)
             chooseCAFile();
-        else if (id >= 1201 && id <= 1209 && !loading &&
+        else if (id == 1214 && HIWORD(w) == BN_CLICKED)
+            push(58);
+        else if (((id >= 1201 && id <= 1209) || (id >= 1211 && id <= 1213)) && !loading &&
                  (HIWORD(w) == EN_CHANGE || HIWORD(w) == BN_CLICKED || HIWORD(w) == CBN_SELCHANGE))
             dirty = true;
         return 0;
@@ -2343,7 +2366,8 @@ extern "C" void ND_DesktopService(int installed,int active,int startup,int busy,
     SendMessageW(startupCheck,BM_SETCHECK,startup?BST_CHECKED:BST_UNCHECKED,0);
 }
 extern "C" void ND_Settings(const char *server, const char *ca, int unattended, const char *v, const char *s,
-                            const char *a, int64_t limit, int clip, int relay, int tlsOnly, int locked) {
+                            const char *a, int64_t limit, int clip, int relay, int tlsOnly, int locked,
+                            int fullRemoteAuth, int globalPort, int sessionPort, const char *dualMCPConfig) {
     loading = true;
     serverLocked = locked != 0;
     EnableWindow(serverEdit, !serverLocked);
@@ -2359,6 +2383,10 @@ extern "C" void ND_Settings(const char *server, const char *ca, int unattended, 
     SetWindowTextW(limitEdit, std::to_wstring(limit).c_str());
     SendMessageW(unattendedCheck, BM_SETCHECK, unattended ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(clipboardCheck, BM_SETCHECK, clip ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(fullRemoteAuthCheck, BM_SETCHECK, fullRemoteAuth ? BST_CHECKED : BST_UNCHECKED, 0);
+    SetWindowTextW(globalPortEdit, std::to_wstring(globalPort > 0 ? globalPort : 27910).c_str());
+    SetWindowTextW(sessionPortEdit, std::to_wstring(sessionPort > 0 ? sessionPort : 27911).c_str());
+    SetWindowTextW(dualMCPConfigEdit, wide(dualMCPConfig ? dualMCPConfig : "").c_str());
     loading = false;
     dirty = false;
 }

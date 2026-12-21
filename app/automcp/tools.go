@@ -81,7 +81,11 @@ func (e *Endpoint) tools(s *mcpServer) {
 		tool(s, e, direction, "Start an asynchronous file/folder transfer. Full control required. Absolute source_path and FINAL destination_path; no automatic basename append. Existing file conflicts unless overwrite=true; existing folder conflicts unless merge=true. Merge does not imply overwrite. Pause preserves progress, cancel removes only incomplete files.", func(ctx context.Context, a engine.TransferArgs) (*toolResult, error) {
 			a.Download = direction == "download"
 			raw, err := e.invoke(ctx, 3, func(ctx context.Context, grant string, generation uint64) (json.RawMessage, error) {
-				info, err := e.cfg.Remote.AutomationCall(ctx, e.cfg.Session, grant, generation, "info", nil)
+				sid := e.sessionID()
+				if sid == "" {
+					return nil, fmt.Errorf("REMOTE_OFFLINE")
+				}
+				info, err := e.cfg.Remote.AutomationCall(ctx, sid, grant, generation, "info", nil)
 				if err != nil {
 					return nil, err
 				}
@@ -89,7 +93,7 @@ func (e *Endpoint) tools(s *mcpServer) {
 				if json.Unmarshal(info, &permission) != nil || permission.Role < 3 {
 					return nil, fmt.Errorf("PERMISSION_DENIED")
 				}
-				value, err := e.cfg.Remote.AutomationStartTransfer(ctx, e.cfg.Session, grant, generation, a, false)
+				value, err := e.cfg.Remote.AutomationStartTransfer(ctx, sid, grant, generation, a, false)
 				if err != nil {
 					return nil, err
 				}
@@ -106,7 +110,11 @@ func (e *Endpoint) tools(s *mcpServer) {
 			ID string `json:"transfer_id"`
 		}) (*toolResult, error) {
 			raw, err := e.invoke(ctx, 3, func(ctx context.Context, grant string, generation uint64) (json.RawMessage, error) {
-				info, err := e.cfg.Remote.AutomationCall(ctx, e.cfg.Session, grant, generation, "info", nil)
+				sid := e.sessionID()
+				if sid == "" {
+					return nil, fmt.Errorf("REMOTE_OFFLINE")
+				}
+				info, err := e.cfg.Remote.AutomationCall(ctx, sid, grant, generation, "info", nil)
 				if err != nil {
 					return nil, err
 				}
@@ -114,7 +122,7 @@ func (e *Endpoint) tools(s *mcpServer) {
 				if json.Unmarshal(info, &permission) != nil || permission.Role < 3 {
 					return nil, fmt.Errorf("PERMISSION_DENIED")
 				}
-				value, err := e.cfg.Remote.AutomationTransfer(ctx, e.cfg.Session, a.ID, action)
+				value, err := e.cfg.Remote.AutomationTransfer(ctx, sid, a.ID, action)
 				if err != nil {
 					return nil, err
 				}

@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"kvm/app/automcp"
 	"kvm/app/engine"
 	"kvm/app/native"
 	"kvm/core/appprofile"
@@ -178,17 +179,15 @@ func main() {
 		}
 		pending.clear()
 	}
-	connect := func(id string, saved bool) {
+	connect := func(id string, saved bool) error {
 		if pending.tab != "" {
-			native.Error("正在等待伺服器確認上一個連線")
-			return
+			return fmt.Errorf("正在等待伺服器確認上一個連線")
 		}
 		target := strings.NewReplacer(" ", "", "-", "").Replace(id)
 		pendingNumber++
 		tab := fmt.Sprintf("pending-%d", pendingNumber)
 		if err := e.ConnectAttempt(target, tab); err != nil {
-			native.Error(err.Error())
-			return
+			return err
 		}
 		pending.begin(tab, target, e.Settings().Server, time.Now())
 		if saved {
@@ -200,7 +199,48 @@ func main() {
 			}
 		}
 		native.Open(pending.tab, pending.target)
+		return nil
 	}
+	inbound := 0
+	summary := func() { native.MainText(2, fmt.Sprintf("連入：%d 台　連出：%d 台", inbound, len(views))) }
+	mcpUI.statusProvider = func() automcp.GlobalStatus {
+		if pending.tab != "" && mcpUI.waiter != nil {
+			return automcp.GlobalStatus{Connected: false, RemoteID: pending.target, AuthState: "connecting", Message: "正在建立連線"}
+		}
+		for sid, v := range views {
+			if !mcpUI.isMCPSession(sid) {
+				continue
+			}
+			authState := "unauthenticated"
+			if v.authPending {
+				authState = "authenticating"
+			} else if v.role > 0 {
+				authState = "authenticated"
+			}
+			return automcp.GlobalStatus{Connected: true, RemoteID: v.deviceID, SessionID: sid, AuthState: authState, Role: v.role}
+		}
+		return automcp.GlobalStatus{Connected: false, AuthState: "disconnected"}
+	}
+	mcpUI.connectStarter = func(target string) error {
+		return connect(target, true)
+	}
+	mcpUI.disconnectAll = func() {
+		if pending.tab != "" && mcpUI.waiter != nil {
+			e.CancelAttempt(pending.tab)
+			failPending("已取消連線")
+		}
+		for sid := range views {
+			if !mcpUI.isMCPSession(sid) {
+				continue
+			}
+			mcpUI.close(sid)
+			e.Disconnect(sid)
+			delete(views, sid)
+			native.Forget(sid)
+		}
+		summary()
+	}
+	mcpUI.syncFullRemoteAuth(e.Settings())
 	refreshHistory := func() { native.History(e.History()) }
 	var inboundSessions []engine.InboundSession
 	var nextInbound time.Time
@@ -217,8 +257,6 @@ func main() {
 		}
 		native.InboundEnd()
 	}
-	inbound := 0
-	summary := func() { native.MainText(2, fmt.Sprintf("連入：%d 台　連出：%d 台", inbound, len(views))) }
 	lastClipboard := clipboard.GetSequenceNumber()
 	clipTimer := time.Now()
 	send := func(sid string, m any) error {
@@ -328,6 +366,7 @@ func main() {
 		if pending.expired(time.Now()) {
 			e.CancelAttempt(pending.tab)
 			failPending("連線逾時，請重新連線")
+			mcpUI.onConnectError("TIMEOUT", "連線逾時，請重新連線")
 		}
 		if time.Now().After(nextInbound) {
 			updateInbound()
@@ -350,6 +389,9 @@ func main() {
 				mcpUI.jobAction(ev.Session, ev.Text)
 			case 57:
 				mcpUI.close(ev.Session)
+			case 58:
+				mcpUI.clearHumanLock()
+				native.MainText(1, "已解除 AI 緊急停止鎖定")
 			case 59:
 				mcpUI.closingTabs[ev.Session] = true
 				mcpUI.jobs(ev.Session, true)
@@ -376,11 +418,18 @@ func main() {
 					updateService(ev.Kind, ev.A != 0)
 				}
 			case 1:
-				connect(ev.Text, false)
+				if err := connect(ev.Text, false); err != nil {
+					native.Error(err.Error())
+				}
 			case 44:
-				connect(ev.Text, true)
+				if err := connect(ev.Text, true); err != nil {
+					native.Error(err.Error())
+				}
 			case 43:
-				var edited struct{ Server, ID, Name, Password string }
+				var edited struct {
+					Server, ID, Name, Password string
+					AllowAI                    bool `json:"allow_ai"`
+				}
 				if json.Unmarshal([]byte(ev.Text), &edited) == nil {
 					if edited.Server != e.Settings().Server {
 						native.Error("伺服器已變更，請重新編輯連線紀錄")
@@ -388,7 +437,7 @@ func main() {
 					}
 					for _, c := range e.History() {
 						if c.ID == edited.ID {
-							c.Name, c.Password = strings.TrimSpace(edited.Name), edited.Password
+							c.Name, c.Password, c.AllowAI = strings.TrimSpace(edited.Name), edited.Password, edited.AllowAI
 							if err := e.UpdateComputer(c); err != nil {
 								native.Error("無法儲存連線紀錄：" + err.Error())
 							}
@@ -419,7 +468,9 @@ func main() {
 					native.MainText(7, "")
 					native.Error("無法儲存設定：" + err.Error())
 				} else {
-					native.Settings(e.Settings())
+					saved := e.Settings()
+					native.Settings(saved)
+					mcpUI.syncFullRemoteAuth(saved)
 					refreshHistory()
 					native.MainText(1, "設定已儲存")
 					if ev.A != 0 {
@@ -570,12 +621,14 @@ func main() {
 				case "security_alert":
 					if pending.matches(msg.Attempt) {
 						failPending(msg.Text)
+						mcpUI.onConnectError("SECURITY_ALERT_KEY_MISMATCH", msg.Text)
 					}
 					refreshHistory()
 					native.Error(msg.Text)
 				case "signal_error", "connect_error":
 					if pending.matches(msg.Attempt) {
 						failPending(msg.Text)
+						mcpUI.onConnectError("CONNECT_FAILED", msg.Text)
 					} else if msg.Attempt == "" {
 						native.Error(msg.Text)
 					}
@@ -597,6 +650,7 @@ func main() {
 					}
 
 					views[msg.Session] = v
+					mcpUI.onSessionOpen(msg.Session, v.deviceID)
 					summary()
 				case "ready":
 					native.Text(msg.Session, "通道已就緒")
@@ -677,6 +731,7 @@ func main() {
 						native.Clipboard(msg.Session, v.clip)
 						native.Text(msg.Session, fmt.Sprintf("已授權：%d", m.Role))
 						updateClipboard(msg.Session, v)
+						mcpUI.onSessionAuthSuccess(msg.Session, v.deviceID)
 					case "history_wallpaper":
 						if v.role > 0 && len(m.Data) <= base64.StdEncoding.EncodedLen(identity.MaxWallpaperBytes) {
 							data, err := base64.StdEncoding.DecodeString(m.Data)
@@ -717,6 +772,7 @@ func main() {
 						v.attemptPassword = nil
 						native.Text(msg.Session, "通道已就緒")
 						native.Text(msg.Session, m.Message)
+						mcpUI.onSessionAuthFail(msg.Session, m.Message)
 					case "operation_error", "control_denied":
 						native.Text(msg.Session, m.Message)
 					case "native_clipboard_batch_ready":

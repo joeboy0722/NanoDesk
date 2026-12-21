@@ -78,7 +78,7 @@ func History(computers []identity.SavedComputer) {
 			if err == nil && len(pixels) > 0 {
 				p = (*C.uchar)(unsafe.Pointer(&pixels[0]))
 			}
-			C.ND_HistoryAdd(server, id, name, password, p, C.int(w), C.int(h))
+			C.ND_HistoryAdd(server, id, name, password, p, C.int(w), C.int(h), boolean(c.AllowAI))
 		}()
 	}
 	C.ND_HistoryEnd()

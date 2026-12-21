@@ -10,7 +10,7 @@
 4. AI 必須先呼叫 `request_control`。人員在 APP 按「允許 AI 控制」後才生效；AI 可用 `get_control_state` 檢查狀態。
 5. 黃色漸層邊框表示該遠端畫面由 AI 控制，人工鍵鼠不會送到該遠端。NanoDesk 在前景時按實體 **Esc**，停止目前分頁；AI 傳送的 Escape 只會送往遠端。
 
-MCP 預設關閉，僅綁定 IPv4 `127.0.0.1`，每次啟用重新產生 token。用戶端須支援 Streamable HTTP 與自訂 Authorization header；APP 顯示的 `mcpServers` JSON 是連線設定範例，各客戶端的設定欄位可能不同。傳輸實作採官方 Go MCP SDK，Host/Origin/Bearer 防護參照 [MCP Streamable HTTP 規格](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)。不提供舊式 `/sse` 端點或 stdio 轉接器。
+MCP 預設關閉，僅綁定 IPv4 `127.0.0.1`，每次手動啟用重新產生 token。傳輸實作為內建輕量無狀態 Streamable HTTP（僅 `POST /mcp` JSON-RPC 2.0，不提供舊式 `/sse`、SSE server-push 或 stdio 轉接器），Host/Origin/Bearer 防護參照 [MCP Streamable HTTP 規格](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)。用戶端須支援 HTTP POST MCP 與自訂 Authorization header；APP 顯示的 `mcpServers` JSON 是連線設定範例，各客戶端的設定欄位可能不同。
 
 ## 權限與工具
 
@@ -69,4 +69,98 @@ PowerShell 在被控端一般 APP 程序的使用者／提升權限下執行，�
 | MCP 請求 | HTTP body 最多 1 MiB、最多 16 個 HTTP 請求／4 個執行中工具，忙碌時明確拒絕 |
 | 傳輸通道 | 大圖／檔案限量分段，保留既有影像與控制優先；一般輸入、heartbeat、停止使用獨立優先通道 |
 
-已做 SDK HTTP、Win32 邊框／輸入／Esc、實際本機 WebRTC、持續 Shell、雙向資料夾與 checkpoint 重載的自動化測試與 race 檢查。MCP 元件版本為 0.1.1，包含心跳誤停修正。雙機實測已確認單螢幕、人工點擊不誤停、鍵鼠、PowerShell 建立 TXT、下載與 SHA-256 比對；多螢幕、鎖定畫面、大檔／資料夾續傳及所選 AI 客戶端的完整驗收仍待完成。完整發布內容見 [v0.14.0 發行說明](RELEASE-NOTES-v0.14.0.md)。
+已做 HTTP、Win32 邊框／輸入／Esc、實際本機 WebRTC、持續 Shell、雙向資料夾、checkpoint 重載及雙 MCP 生命週期／權限隔離的自動化測試與 race 檢查。MCP 元件版本為 0.1.1，包含心跳誤停修正。雙機實測已確認單螢幕、人工點擊不誤停、鍵鼠、PowerShell 建立 TXT、下載與 SHA-256 比對；多螢幕、鎖定畫面、大檔／資料夾續傳、AutoLogon 重啟恢復及所選 AI 客戶端的實機端到端驗收仍待完成。完整發布內容見 [v0.14.0 發行說明](RELEASE-NOTES-v0.14.0.md)。
+
+## 雙 MCP 無人值守模式（完全遠端授權）
+
+當需要由 AI 主動建立連線並於遠端電腦重啟後恢復工作時，可在控制端 **設定 → AI 與雙 MCP** 勾選「**啟用完全遠端授權**」（預設關閉）：
+
+1. **固定連接埠與持久化憑證**：須為 Global MCP 與 Session MCP 指定相異的固定連接埠（預設 `27910` / `27911`，禁止使用 `0`，連接埠衝突時明確報錯），Token 以 DPAPI 加密持久化儲存於裝置狀態檔。
+2. **裝置級 AI 連線授權**：即使啟用完全遠端授權，仍須在首頁「最近連線」右鍵編輯目標電腦，儲存密碼並勾選「**允許 AI 主動連線（完全遠端授權）**」（預設關閉）。
+3. **雙 MCP 分工**：
+   - **Global MCP**（綁定 NanoDesk APP 生命週期）：僅提供 `connect`、`disconnect`、`connection_status` 三個工具。
+   - **Session MCP**（常駐 HTTP Listener 並動態綁定工作階段）：保留既有 24 個工具不變；未連線時回傳 `REMOTE_OFFLINE`，`connect` 成功並通過遠端密碼驗證後自動完成本機控制授權。
+4. **人工緊急停止優先權**：按下實體 `Esc` 或「停止控制」會進入「人工緊急停止鎖定」，AI 無法透過 `disconnect`、`connect` 或 `request_control` 自行恢復，須由人員在遠端分頁點擊「允許 AI 控制」或於設定點擊「解除 AI 緊急停止鎖定」。一般網路斷線或遠端重開機則允許 AI 透過 `connect` 重新連線並恢復操作。
+
+### AI Client 雙 MCP 設定範例
+
+#### Google Antigravity（`mcp_config.json`）
+```json
+{
+  "mcpServers": {
+    "nanodesk-global": {
+      "serverUrl": "http://127.0.0.1:27910/mcp",
+      "headers": { "Authorization": "Bearer <GLOBAL_TOKEN>" }
+    },
+    "nanodesk-session": {
+      "serverUrl": "http://127.0.0.1:27911/mcp",
+      "headers": { "Authorization": "Bearer <SESSION_TOKEN>" }
+    }
+  }
+}
+```
+
+#### Claude Code（`.mcp.json`）
+```json
+{
+  "mcpServers": {
+    "nanodesk-global": {
+      "type": "http",
+      "url": "http://127.0.0.1:27910/mcp",
+      "headers": { "Authorization": "Bearer <GLOBAL_TOKEN>" }
+    },
+    "nanodesk-session": {
+      "type": "http",
+      "url": "http://127.0.0.1:27911/mcp",
+      "headers": { "Authorization": "Bearer <SESSION_TOKEN>" }
+    }
+  }
+}
+```
+
+#### Gemini CLI（`settings.json`，使用 `httpUrl`）
+```json
+{
+  "mcpServers": {
+    "nanodesk-global": {
+      "httpUrl": "http://127.0.0.1:27910/mcp",
+      "headers": { "Authorization": "Bearer <GLOBAL_TOKEN>" }
+    },
+    "nanodesk-session": {
+      "httpUrl": "http://127.0.0.1:27911/mcp",
+      "headers": { "Authorization": "Bearer <SESSION_TOKEN>" }
+    }
+  }
+}
+```
+
+#### OpenAI Codex（`~/.codex/config.toml`）
+```toml
+[mcp_servers.nanodesk_global]
+url = "http://127.0.0.1:27910/mcp"
+http_headers = { Authorization = "Bearer <GLOBAL_TOKEN>" }
+
+[mcp_servers.nanodesk_session]
+url = "http://127.0.0.1:27911/mcp"
+http_headers = { Authorization = "Bearer <SESSION_TOKEN>" }
+```
+
+#### OpenCode（`opencode.json`）
+```json
+{
+  "mcp": {
+    "servers": {
+      "nanodesk-global": {
+        "type": "remote",
+        "url": "http://127.0.0.1:27910/mcp",
+        "headers": { "Authorization": "Bearer <GLOBAL_TOKEN>" }
+      },
+      "nanodesk-session": {
+        "type": "remote",
+        "url": "http://127.0.0.1:27911/mcp",
+        "headers": { "Authorization": "Bearer <SESSION_TOKEN>" }
+      }
+    }
+  }
+}
+```

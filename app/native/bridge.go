@@ -9,6 +9,8 @@ package native
 import "C"
 
 import (
+	"encoding/json"
+	"fmt"
 	"kvm/core/identity"
 	"kvm/core/input"
 	"kvm/core/streamtrace"
@@ -71,7 +73,27 @@ func Settings(s identity.Settings) {
 	defer fs()
 	ad, fd := str(s.AdminPassword)
 	defer fd()
-	C.ND_Settings(a, b, boolean(s.Unattended), v, st, ad, C.int64_t(s.UploadGiB), boolean(s.Clipboard), boolean(s.RelayOnly), boolean(s.RelayTLSOnly), boolean(s.ServerLocked))
+	dualCfg := ""
+	if s.FullRemoteAuth && s.GlobalMCPToken != "" && s.SessionMCPToken != "" {
+		cfg := map[string]any{
+			"mcpServers": map[string]any{
+				"nanodesk-global": map[string]any{
+					"url":     fmt.Sprintf("http://127.0.0.1:%d/mcp", s.GlobalMCPPort),
+					"headers": map[string]string{"Authorization": "Bearer " + s.GlobalMCPToken},
+				},
+				"nanodesk-session": map[string]any{
+					"url":     fmt.Sprintf("http://127.0.0.1:%d/mcp", s.SessionMCPPort),
+					"headers": map[string]string{"Authorization": "Bearer " + s.SessionMCPToken},
+				},
+			},
+		}
+		if raw, err := json.MarshalIndent(cfg, "", "  "); err == nil {
+			dualCfg = string(raw)
+		}
+	}
+	dc, fdc := str(dualCfg)
+	defer fdc()
+	C.ND_Settings(a, b, boolean(s.Unattended), v, st, ad, C.int64_t(s.UploadGiB), boolean(s.Clipboard), boolean(s.RelayOnly), boolean(s.RelayTLSOnly), boolean(s.ServerLocked), boolean(s.FullRemoteAuth), C.int(s.GlobalMCPPort), C.int(s.SessionMCPPort), dc)
 }
 func boolean(v bool) C.int {
 	if v {

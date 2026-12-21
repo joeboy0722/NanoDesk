@@ -20,6 +20,7 @@ type SavedComputer struct {
 	PublicKey     []byte `json:"public_key,omitempty"`
 	Wallpaper     []byte `json:"wallpaper,omitempty"`
 	LastConnected int64  `json:"last_connected"`
+	AllowAI       bool   `json:"allow_ai,omitempty"`
 }
 
 func (c SavedComputer) Validate() error {
