@@ -28,8 +28,9 @@ type Settings struct {
 	AdminPassword    string `json:"admin_password,omitempty"`
 	UploadGiB        int64  `json:"upload_gib"`
 	Clipboard        bool   `json:"clipboard"`
-	FullRemoteAuth   bool   `json:"full_remote_auth"`
-	GlobalMCPPort    int    `json:"global_mcp_port,omitempty"`
+	FullRemoteAuth         bool   `json:"full_remote_auth"`
+	MCPAutoResumeHeartbeat bool   `json:"mcp_auto_resume_heartbeat"`
+	GlobalMCPPort          int    `json:"global_mcp_port,omitempty"`
 	GlobalMCPToken   string `json:"global_mcp_token,omitempty"`
 	SessionMCPPort   int    `json:"session_mcp_port,omitempty"`
 	SessionMCPToken  string `json:"session_mcp_token,omitempty"`

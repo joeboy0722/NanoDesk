@@ -33,9 +33,10 @@ type State struct {
 	Message  string `json:"message,omitempty"`
 }
 type Config struct {
-	Session, RemoteID string
-	Port              int
-	Remote            Remote
+	Session, RemoteID   string
+	Port                int
+	Remote              Remote
+	AutoResumeHeartbeat bool
 	// Callbacks run off the GUI thread and must enqueue UI work, never call Win32.
 	Changed func(State)
 	Request func()
@@ -60,6 +61,7 @@ type Endpoint struct {
 	once        sync.Once
 	alwaysOn    bool
 	humanLocked bool
+	autoResume  bool
 }
 
 // AlwaysOnConfig 設定常駐 Session MCP 的固定連接埠與持久化憑證。
@@ -99,7 +101,7 @@ func Open(cfg Config) (*Endpoint, error) {
 	if err != nil {
 		return nil, err
 	}
-	ep := &Endpoint{cfg: cfg, listener: listener, Token: randomID(), done: make(chan struct{}), httpSlots: make(chan struct{}, 16), state: State{Status: "waiting", RemoteID: cfg.RemoteID, Role: hello.Role}}
+	ep := &Endpoint{cfg: cfg, listener: listener, Token: randomID(), done: make(chan struct{}), httpSlots: make(chan struct{}, 16), state: State{Status: "waiting", RemoteID: cfg.RemoteID, Role: hello.Role}, autoResume: cfg.AutoResumeHeartbeat}
 	ep.URL = "http://" + listener.Addr().String() + "/mcp"
 	srv := newMCPServer("NanoDesk-"+cfg.RemoteID, "0.1.1")
 	ep.tools(srv)
@@ -119,13 +121,14 @@ func OpenAlwaysOn(cfg AlwaysOnConfig) (*Endpoint, error) {
 		return nil, fmt.Errorf("SESSION_MCP_PORT_CONFLICT (%d): %w", cfg.Port, err)
 	}
 	ep := &Endpoint{
-		cfg:       Config{Port: cfg.Port, Remote: cfg.Remote, Changed: cfg.Changed, Request: cfg.Request},
-		listener:  listener,
-		Token:     cfg.Token,
-		done:      make(chan struct{}),
-		httpSlots: make(chan struct{}, 16),
-		state:     State{Status: "offline", Message: "尚未連線至遠端裝置"},
-		alwaysOn:  true,
+		cfg:        Config{Port: cfg.Port, Remote: cfg.Remote, Changed: cfg.Changed, Request: cfg.Request},
+		listener:   listener,
+		Token:      cfg.Token,
+		done:       make(chan struct{}),
+		httpSlots:  make(chan struct{}, 16),
+		state:      State{Status: "offline", Message: "尚未連線至遠端裝置"},
+		alwaysOn:   true,
+		autoResume: true,
 	}
 	ep.URL = "http://" + listener.Addr().String() + "/mcp"
 	srv := newMCPServer("NanoDesk-Session", "0.1.1")
@@ -241,6 +244,13 @@ func (e *Endpoint) HumanLocked() bool {
 	return e.humanLocked
 }
 
+// SetAutoResume 設定心跳逾時後是否自動恢復控制（無需重新人工許可）。
+func (e *Endpoint) SetAutoResume(enabled bool) {
+	e.mu.Lock()
+	e.autoResume = enabled
+	e.mu.Unlock()
+}
+
 func protectHTTP(addr func() string, expectedToken string, slots chan struct{}, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -293,6 +303,11 @@ func (e *Endpoint) Request() State {
 		}
 		e.mu.Unlock()
 		return s
+	}
+	if e.state.Status == "interrupted" && e.autoResume {
+		e.mu.Unlock()
+		e.tryAutoResume()
+		return e.State()
 	}
 	e.revision++
 	e.state.Status = "pending"
@@ -478,15 +493,66 @@ func controlFailure(state State) error {
 	return fmt.Errorf("HUMAN_STOPPED: 人員手動停止控制；請 request_control 並等待人員確認")
 }
 
+func (e *Endpoint) tryAutoResume() {
+	e.mu.Lock()
+	stopped := e.stopDone
+	e.mu.Unlock()
+	if stopped != nil {
+		select {
+		case <-stopped:
+		case <-time.After(6 * time.Second):
+			return
+		}
+	}
+	e.transition.Lock()
+	defer e.transition.Unlock()
+	e.mu.Lock()
+	if e.state.Status != "interrupted" || !e.autoResume || e.humanLocked || e.cfg.Session == "" {
+		e.mu.Unlock()
+		return
+	}
+	sid := e.cfg.Session
+	revision := e.revision
+	grant := randomID()[:32]
+	e.grant = grant
+	e.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	generation, err := e.cfg.Remote.AutomationGrant(ctx, sid, grant)
+	if err != nil {
+		return
+	}
+	e.mu.Lock()
+	if e.revision != revision || e.state.Status != "interrupted" || e.humanLocked {
+		e.mu.Unlock()
+		return
+	}
+	e.generation = generation
+	e.active, e.cancel = context.WithCancel(context.Background())
+	e.state.Status = "active"
+	e.state.Message = "AI 正在控制，Esc 停止"
+	e.mu.Unlock()
+	e.changed()
+}
+
 // Heartbeats have their own execution budget. Four concurrent user tools must
 // not prevent lease renewal, and delayed results belong only to their grant.
 func (e *Endpoint) renewHeartbeat() {
 	e.mu.Lock()
+	if e.state.Status == "interrupted" {
+		shouldResume := e.autoResume && !e.humanLocked && e.cfg.Session != ""
+		e.mu.Unlock()
+		if shouldResume {
+			e.tryAutoResume()
+		}
+		return
+	}
 	if e.state.Status != "active" {
 		e.mu.Unlock()
 		return
 	}
-	sid, grant, generation, revision, active := e.cfg.Session, e.grant, e.generation, e.revision, e.active
+	sid, grant, generation, revision, active, autoResume := e.cfg.Session, e.grant, e.generation, e.revision, e.active, e.autoResume
 	e.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -500,7 +566,11 @@ func (e *Endpoint) renewHeartbeat() {
 		err = fmt.Errorf("INVALID_HEARTBEAT_RESPONSE")
 	}
 	if err != nil {
-		e.stop("interrupted", "心跳確認失敗，控制已暫停，請重新申請："+err.Error(), &revision)
+		msg := "心跳確認失敗，控制已暫停，請重新申請：" + err.Error()
+		if autoResume {
+			msg = "心跳逾時，正在自動恢復控制：" + err.Error()
+		}
+		e.stop("interrupted", msg, &revision)
 		return
 	}
 	e.mu.Lock()

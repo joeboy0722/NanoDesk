@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -235,5 +236,65 @@ func TestAlwaysOnSessionLifecycleAndHumanLock(t *testing.T) {
 	ep.SetHumanLock(false)
 	if err := ep.AttachSession("sid-3", "2222222222", true); err != nil {
 		t.Fatalf("expected AttachSession to succeed after unlock, got %v", err)
+	}
+}
+
+type flakyHeartbeatRemote struct {
+	sessionTrackingRemote
+	failNext atomic.Bool
+	grants   atomic.Int32
+}
+
+func (f *flakyHeartbeatRemote) AutomationCall(ctx context.Context, sid, grant string, generation uint64, action string, args any) (json.RawMessage, error) {
+	if action == "heartbeat" && f.failNext.Swap(false) {
+		return nil, context.DeadlineExceeded
+	}
+	return f.sessionTrackingRemote.AutomationCall(ctx, sid, grant, generation, action, args)
+}
+
+func (f *flakyHeartbeatRemote) AutomationGrant(context.Context, string, string) (uint64, error) {
+	return uint64(f.grants.Add(1)), nil
+}
+
+func TestAutoResumeAfterHeartbeatTimeout(t *testing.T) {
+	remote := &flakyHeartbeatRemote{}
+	ep, err := Open(Config{
+		Session:             "sid-flaky",
+		RemoteID:            "3333333333",
+		Port:                0,
+		Remote:              remote,
+		AutoResumeHeartbeat: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ep.Close()
+
+	ep.Request()
+	if err := ep.Approve(true); err != nil {
+		t.Fatal(err)
+	}
+	if ep.State().Status != "active" {
+		t.Fatalf("expected active, got %+v", ep.State())
+	}
+
+	// 模擬一次心跳逾時
+	remote.failNext.Store(true)
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		if remote.grants.Load() >= 2 && ep.State().Status == "active" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if remote.grants.Load() < 2 || ep.State().Status != "active" {
+		t.Fatalf("expected automatic re-grant after heartbeat timeout, grants=%d state=%+v", remote.grants.Load(), ep.State())
+	}
+
+	// 人工停止後不得自動恢復
+	ep.Stop("人員手動停止控制")
+	time.Sleep(700 * time.Millisecond)
+	if ep.State().Status != "stopped" {
+		t.Fatalf("human stop must remain stopped, got %+v", ep.State())
 	}
 }

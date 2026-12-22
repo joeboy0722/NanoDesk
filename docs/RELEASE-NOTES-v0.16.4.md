@@ -19,7 +19,7 @@
 1. **新增雙 MCP 無人值守模式（Global MCP + Always-On Session MCP）**。在控制端「設定 → AI 與雙 MCP」啟用「完全遠端授權」後，常駐啟動 Global MCP（提供 `connect`、`disconnect`、`connection_status`）與 Session MCP（保留既有 24 個工具介面不變），未連線時 Session MCP 回傳 `REMOTE_OFFLINE`，連線與授權完成後即時綁定並自動授權，AI Client 無需重啟或重新連線即可恢復操作。
 2. **固定連接埠與 DPAPI 持久化憑證**。雙 MCP 使用各自固定且相異的 Loopback 連接埠（預設 `27910` / `27911`，禁止使用 `0`），連接埠衝突時明確報錯，Bearer Token 以 Windows DPAPI 加密持久化儲存於裝置狀態檔，並保留 `127.0.0.1`、`Host`、`Origin` 與 Bearer Token 驗證。
 3. **新增裝置級 AI 連線授權**。於歷史連線編輯視窗新增「允許 AI 主動連線（完全遠端授權）」（預設關閉）；Global MCP 的 `connect` 僅允許連線至已儲存密碼且明確允許 AI 連線的目標裝置。
-4. **區分人工緊急停止與一般網路斷線**。按下實體 `Esc` 或「停止控制」會進入人工緊急停止鎖定，AI 無法透過 `disconnect`、`connect` 或 `request_control` 自行恢復，須由人員在遠端分頁點擊「允許 AI 控制」或於「設定 → AI 與雙 MCP」點擊「解除 AI 緊急停止鎖定」；一般網路斷線與遠端重開機則允許 AI 重新連線恢復。
+4. **區分人工緊急停止與一般網路斷線／心跳逾時**。按下實體 `Esc` 或「停止控制」會進入人工緊急停止鎖定，AI 無法透過 `disconnect`、`connect` 或 `request_control` 自行恢復，須由人員在遠端分頁點擊「允許 AI 控制」或於「設定 → AI 與雙 MCP」點擊「解除 AI 緊急停止鎖定」；一般網路斷線與遠端重開機則允許 AI 重新連線恢復。另於「AI 與雙 MCP」分頁新增「**心跳逾時後自動恢復 AI 控制（不需重新人工許可）**」（且由 Global MCP 連線進入時自動視為人員許可），網路短暫波動導致心跳逾時後可自動恢復控制而無需人員重新核准。
 5. **手動連線隔離與文件整理**。人員手動於 UI 點擊連線的遠端分頁不觸發雙 MCP 自動綁定或彈出單分頁 MCP 視窗；將既有文件統一整理至 `docs/` 目錄，並更新 [MCP 操作說明](docs/MCP.md) 附上五款主流 AI Client 設定範例。
 
 ## 更新方式與相容性
@@ -30,7 +30,7 @@
 
 ## 下載
 
-- **NanoDesk-App.exe** — Windows 原生遠端桌面，控制端與被控端共用（9,048,064 bytes）。
+- **NanoDesk-App.exe** — Windows 原生遠端桌面，控制端與被控端共用（9,052,672 bytes）。
 - **NanoDesk-Server.exe** — 自架固定 ID、連線協調及中繼服務（8,304,640 bytes）。
 - **NanoDesk-Web.exe** — 獨立 Web 版，預設啟用 HTTPS（7,964,672 bytes）。
 - **LICENSE** — MIT 授權條款。

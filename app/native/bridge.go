@@ -93,7 +93,7 @@ func Settings(s identity.Settings) {
 	}
 	dc, fdc := str(dualCfg)
 	defer fdc()
-	C.ND_Settings(a, b, boolean(s.Unattended), v, st, ad, C.int64_t(s.UploadGiB), boolean(s.Clipboard), boolean(s.RelayOnly), boolean(s.RelayTLSOnly), boolean(s.ServerLocked), boolean(s.FullRemoteAuth), C.int(s.GlobalMCPPort), C.int(s.SessionMCPPort), dc)
+	C.ND_Settings(a, b, boolean(s.Unattended), v, st, ad, C.int64_t(s.UploadGiB), boolean(s.Clipboard), boolean(s.RelayOnly), boolean(s.RelayTLSOnly), boolean(s.ServerLocked), boolean(s.FullRemoteAuth), boolean(s.MCPAutoResumeHeartbeat), C.int(s.GlobalMCPPort), C.int(s.SessionMCPPort), dc)
 }
 func boolean(v bool) C.int {
 	if v {

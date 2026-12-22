@@ -76,6 +76,9 @@ func (m *mcpUI) drain() {
 }
 
 func (m *mcpUI) syncFullRemoteAuth(s identity.Settings) {
+	for _, ep := range m.endpoints {
+		ep.SetAutoResume(s.MCPAutoResumeHeartbeat)
+	}
 	if !s.FullRemoteAuth {
 		if m.global != nil {
 			m.global.Close()
@@ -350,7 +353,7 @@ func (m *mcpUI) enable(sid, id string, port int) {
 	m.revisions[sid]++
 	rev := m.revisions[sid]
 	go func() {
-		ep, err := automcp.Open(automcp.Config{Session: sid, RemoteID: id, Port: port, Remote: m.engine, Changed: func(_ automcp.State) {
+		ep, err := automcp.Open(automcp.Config{Session: sid, RemoteID: id, Port: port, Remote: m.engine, AutoResumeHeartbeat: m.engine.Settings().MCPAutoResumeHeartbeat, Changed: func(_ automcp.State) {
 			m.post(func() {
 				if m.revisions[sid] == rev {
 					if current := m.endpoints[sid]; current != nil {

@@ -48,7 +48,7 @@ static int settingsScroll;
 static HWND mainWindow, tabs, gear, closeTab, idText, statusText, targetEdit, inboundText, category,
     saveSettings;
 static HWND serverEdit, caEdit, viewEdit, standardEdit, adminEdit, limitEdit, unattendedCheck, clipboardCheck;
-static HWND fullRemoteAuthCheck, globalPortEdit, sessionPortEdit, dualMCPConfigEdit, unlockEmergencyStopBtn;
+static HWND fullRemoteAuthCheck, autoResumeHeartbeatCheck, globalPortEdit, sessionPortEdit, dualMCPConfigEdit, unlockEmergencyStopBtn;
 static HWND caBrowse, connectionNotice;
 static HWND desktopServiceStatus, installDesktopService, removeDesktopService, startupCheck;
 static bool serverLocked = false;
@@ -714,6 +714,7 @@ static void save(bool close) {
     s += ",\"relay_only\":" + std::string(mode > 0 ? "true" : "false") +
          ",\"relay_tls_only\":" + std::string(mode == 2 ? "true" : "false") +
          ",\"full_remote_auth\":" + std::string(SendMessageW(fullRemoteAuthCheck, BM_GETCHECK, 0, 0) == BST_CHECKED ? "true" : "false") +
+         ",\"mcp_auto_resume_heartbeat\":" + std::string(SendMessageW(autoResumeHeartbeatCheck, BM_GETCHECK, 0, 0) == BST_CHECKED ? "true" : "false") +
          ",\"global_mcp_port\":" + std::to_string(gp) +
          ",\"session_mcp_port\":" + std::to_string(sp) + "}";
     push(10, "", s, close ? 1 : 0);
@@ -880,6 +881,9 @@ static void buildMain(HWND h) {
     settingsField(dualMCPConfigEdit, 4);
     unlockEmergencyStopBtn = control(settingsPane, L"BUTTON", L"解除 AI 緊急停止鎖定", WS_TABSTOP, 1214, 204, 380, 220, 34);
     settingsField(unlockEmergencyStopBtn, 4);
+    autoResumeHeartbeatCheck = control(settingsPane, L"BUTTON", L"心跳逾時後自動恢復 AI 控制（不需重新人工許可）",
+                                        BS_AUTOCHECKBOX | WS_TABSTOP, 1216, 204, 426, 440, 28);
+    settingsField(autoResumeHeartbeatCheck, 4);
     settingsField(label(settingsPane,
                         L"NanoDesk APP\nWindows 10 / 11 x64\n\n原生 Win32 介面、H.264 桌面影像\n固定 "
                         L"ID、直連優先、中繼備援\n\nMIT License",
@@ -2142,7 +2146,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             chooseCAFile();
         else if (id == 1214 && HIWORD(w) == BN_CLICKED)
             push(58);
-        else if (((id >= 1201 && id <= 1209) || (id >= 1211 && id <= 1213)) && !loading &&
+        else if (((id >= 1201 && id <= 1209) || (id >= 1211 && id <= 1213) || id == 1216) && !loading &&
                  (HIWORD(w) == EN_CHANGE || HIWORD(w) == BN_CLICKED || HIWORD(w) == CBN_SELCHANGE))
             dirty = true;
         return 0;
@@ -2367,7 +2371,7 @@ extern "C" void ND_DesktopService(int installed,int active,int startup,int busy,
 }
 extern "C" void ND_Settings(const char *server, const char *ca, int unattended, const char *v, const char *s,
                             const char *a, int64_t limit, int clip, int relay, int tlsOnly, int locked,
-                            int fullRemoteAuth, int globalPort, int sessionPort, const char *dualMCPConfig) {
+                            int fullRemoteAuth, int autoResumeHeartbeat, int globalPort, int sessionPort, const char *dualMCPConfig) {
     loading = true;
     serverLocked = locked != 0;
     EnableWindow(serverEdit, !serverLocked);
@@ -2384,6 +2388,7 @@ extern "C" void ND_Settings(const char *server, const char *ca, int unattended, 
     SendMessageW(unattendedCheck, BM_SETCHECK, unattended ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(clipboardCheck, BM_SETCHECK, clip ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(fullRemoteAuthCheck, BM_SETCHECK, fullRemoteAuth ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(autoResumeHeartbeatCheck, BM_SETCHECK, autoResumeHeartbeat ? BST_CHECKED : BST_UNCHECKED, 0);
     SetWindowTextW(globalPortEdit, std::to_wstring(globalPort > 0 ? globalPort : 27910).c_str());
     SetWindowTextW(sessionPortEdit, std::to_wstring(sessionPort > 0 ? sessionPort : 27911).c_str());
     SetWindowTextW(dualMCPConfigEdit, wide(dualMCPConfig ? dualMCPConfig : "").c_str());
