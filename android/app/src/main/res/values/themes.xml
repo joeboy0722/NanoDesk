@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NanoDesk" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/nd_shell</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorPrimary">@color/nd_blue</item>
+        <item name="android:colorAccent">@color/nd_blue</item>
+        <item name="android:textColorPrimary">@color/nd_ink</item>
+        <item name="android:textColorSecondary">@color/nd_muted</item>
+    </style>
+
+    <style name="Theme.NanoDesk.Viewer" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/nd_canvas</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+</resources>

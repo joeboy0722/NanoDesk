@@ -1,0 +1,330 @@
+
+<!DOCTYPE html>
+<html lang="en">   <head>
+    <!-- # block head (placeholder in theme.html) -->
+        <!-- # block head (content inherited from layout.html) -->
+    <title>
+      Licensing_FAQ     – Oracle VirtualBox
+
+    </title>
+
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <!--[if IE]><script>
+        if (/^#__msie303:/.test(window.location.hash))
+        window.location.replace(window.location.hash.replace(/^#__msie303:/, '#'));
+        </script><![endif]-->
+
+    <link rel="search"  href="/search" />
+    <link rel="help"  href="/wiki/TracGuide" />
+    <link rel="alternate"  href="/wiki/Licensing_FAQ?format=txt" title="Plain Text" type="text/x-trac-wiki" />
+    <link rel="start"  href="/wiki" />
+    <link rel="stylesheet"  href="/chrome/common/css/trac.css" type="text/css" />
+    <link rel="stylesheet"  href="/chrome/common/css/wiki.css" type="text/css" />
+    <link rel="icon"  href="/favicon.ico" type="image/x-icon" />
+    <noscript>
+      <style>
+        .trac-noscript { display: none !important }
+      </style>     </noscript>
+    <link type="application/opensearchdescription+xml" rel="search"
+          href="/search/opensearch"
+          title="Search Oracle VirtualBox"/>
+    <script src="/chrome/common/js/jquery.js"></script>
+    <script src="/chrome/common/js/jquery-migrate.js"></script>
+    <script src="/chrome/common/js/babel.js"></script>
+    <script src="/chrome/common/js/trac.js"></script>
+    <script src="/chrome/common/js/search.js"></script>
+    <script src="/chrome/common/js/folding.js"></script>
+    <script src="/chrome/common/js/wiki.js"></script>
+    <script>
+      jQuery(function($) {
+        $(".trac-autofocus").focus();
+        $(".trac-target-new").attr("target", "_blank");
+        if ($.ui) { /* is jquery-ui added? */
+          $(".trac-datepicker:not([readonly])")
+            .prop("autocomplete", "off").datepicker();
+          // Input current date when today is pressed.
+          var _goToToday = $.datepicker._gotoToday;
+          $.datepicker._gotoToday = function(id) {
+            _goToToday.call(this, id);
+            this._selectDate(id)
+          };
+          $(".trac-datetimepicker:not([readonly])")
+            .prop("autocomplete", "off").datetimepicker();
+          $("#main").addClass("trac-nodatetimehint");
+        }
+        $(".trac-disable").disableSubmit(".trac-disable-determinant");
+        setTimeout(function() { $(".trac-scroll").scrollToTop() }, 1);
+        $(".trac-disable-on-submit").disableOnSubmit();
+      });
+    </script>
+    <!--   # include 'site_head.html' (layout.html) -->
+
+<link rel="stylesheet" type="text/css" href="/chrome/site/style.css"/>
+
+<script>
+  jQuery(function($) {
+    var $ntg = $("#newticketguide");
+    if ($ntg.length)
+      $("#propertyform").prepend($ntg.detach());
+  });
+
+</script>
+
+<script>
+  jQuery(function($) {
+        var $content = $("#content");
+        var $opener = $("#opener");
+        if ($("#opener").length) $content.toggleClass('narrow');
+  });
+</script>    <!--   end of site_head.html -->
+    <!-- # endblock head (content inherited from layout.html) -->
+
+
+    <script>
+      jQuery(function($) {
+        wikiColumn($("#wikipage"));
+      });
+    </script>
+    <!-- # endblock head (placeholder in theme.html) -->
+  </head> 
+  <body>
+    <!-- # block body (content inherited from theme.html) -->
+    <!--   # include 'site_header.html' (theme.html) -->
+
+  <!-- Add site-specific header -->
+  <div id="vboxstring">
+    <img src="/graphics/vboxlogodown.png" alt="VirtualBox"/>
+  </div>
+
+  <div id="center">    <!--   end of site_header.html -->
+
+    <div id="banner">
+      <form id="search" action="/search" method="get">
+        <div>
+          <label for="proj-search">Search:</label>
+          <input type="text" id="proj-search" name="q" size="18"
+                  value="" />
+          <input type="submit" value="Search" />
+        </div>
+      </form>
+    </div>
+        <div id="mainnav" class="nav">
+    </div>
+
+
+    <div id="main"
+         >
+
+<div id="pagepath" class="noprint">
+<a class="pathentry first" title="View WikiStart"
+   href="/wiki">wiki:</a><a href="/wiki/Licensing_FAQ"
+     title="View Licensing_FAQ"
+     class="pathentry">Licensing_FAQ</a></div>      <div id="ctxtnav">
+        <li>
+          <a id="logo" href="https://www.virtualbox.org/"><img alt="Oracle VirtualBox" src="/graphics/vbox-new-logo.png"></a>
+        </li>
+        <ul>
+          <li><a href="https://www.virtualbox.org/">Home</a></li>
+          <li><a href="/wiki/Downloads">Download</a></li>
+          <li><a href="/wiki/Documentation">Documentation</a></li>
+          <li><a href="/wiki/Community">Community</a></li>
+          <li class="first">
+            <a id="profile" href="/login"><img src="/graphics/user.png" alt="User profile icon"></a>
+          </li>
+            <form style="text-align: right" action="/search" method="get">
+              <div>
+                <input id="vboxsearch" type="text" name="q" size="10" accesskey="f" value="Search:" onblur="if(this.value=='') this.value='Search:';" onfocus="if(this.value=='Search:') this.value='';">
+                <input type="hidden" name="wiki" value="on">
+                <input type="hidden" name="changeset" value="on">
+                <input type="hidden" name="ticket" value="on">
+              </div>
+            </form>
+          </li>
+        </ul>
+      </div>
+
+      
+
+      
+
+      <!-- # block content (placeholder in theme.html) -->
+    <div id="content" class="wiki narrow">
+
+      <div class="wikipage searchable">
+        <div id="wikipage" class="trac-content borderless"><h1 class="section" id="Licensing:FrequentlyAskedQuestions">Licensing: Frequently Asked Questions</h1>
+<p>
+This page answers questions you may have about VirtualBox and its licensing. This information is accurate for VirtualBox 7.1 and later. You may want to look at the <a class="wiki" href="/wiki/User_FAQ">User FAQ</a> and <a class="wiki" href="/wiki/Developer_FAQ">Developer FAQ</a> for additional topics. 
+</p>
+<ol><li><strong>How is VirtualBox licensed?</strong>
+</li></ol><blockquote>
+<p>
+The VirtualBox base package contains the full VirtualBox source code and platform binaries and is licensed under the <a class="wiki" href="/wiki/GPLv3">GNU General Public License, version 3</a>. You can distribute and modify the base package, provided that you distribute all modifications under the <a class="wiki" href="/wiki/GPLv3">GPLv3</a> version as well.
+</p>
+</blockquote>
+<blockquote>
+<p>
+The VirtualBox Extension Pack is freely available under the <a class="wiki" href="/wiki/VirtualBox_PUEL">VirtualBox Extension Pack Personal Use and Educational License</a> (PUEL) for personal and educational use. For a fee, the <a class="wiki" href="/wiki/VirtualBox">VirtualBox</a> Extension Pack is also available for most commercial, non-distribution uses restricted by the PUEL.
+</p>
+</blockquote>
+<blockquote>
+<p>
+More information about the the VirtualBox Extension Pack can be found on this <a class="ext-link" href="http://www.oracle.com/us/technologies/virtualization/virtualbox/overview/index.html"><span class="icon">​</span>Oracle VirtualBox</a> page, which also contains a link to the <a class="ext-link" href="https://shop.oracle.com/apex/f?p=dstore:product:25714122115624::NO:RP,6:P6_LPI,P6_PPI:114347640102492137513432"><span class="icon">​</span>Oracle Store</a> where you can directly buy licenses for commercial use. Please contact Oracle for additional information.
+</p>
+</blockquote>
+<blockquote>
+<p>
+For information about rights to distribute the VirtualBox Extension Pack, please contact <code>vbox_oem_sales_ww</code><code>@or</code><code>acle.com</code>.
+</p>
+</blockquote>
+<ol start="2"><li><strong>Will the licensing terms of the VirtualBox base package be changed in the future?</strong>
+</li></ol><blockquote>
+<p>
+We are not currently planning to do so, but it doesn't really matter. The license that applies to the VirtualBox base package is perpetual and cannot be taken back unless you violate the license. Even if Oracle were to change the license, this would only affect future versions, and anybody still in compliance with their existing license would still be permitted to redistribute the existing VirtualBox code under the terms of the GPLv3.
+</p>
+</blockquote>
+<ol start="3"><li><strong>What do you mean by <em>personal use</em> and <em>educational use</em> in the VirtualBox Extension Pack <a class="wiki" href="/wiki/VirtualBox_PUEL">Personal Use and Educational License</a>?</strong>
+</li></ol><blockquote>
+<p>
+Personal Use is defined in the PUEL as an instance of the VirtualBox Extension Pack that is downloaded onto a single Host Computer and accessed on the same Host Computer or on a single client that is connected to that Host Computer for the purpose of displaying Guest Computers remotely for noncommercial purposes.
+</p>
+</blockquote>
+<blockquote>
+<p>
+Educational use is defined in the PUEL as “any use by teachers or students in an academic institution ... as part of the institution’s educational curriculum.”
+</p>
+</blockquote>
+<blockquote>
+<p>
+Personal Use and/or Educational Use expressly exclude any use of the product for commercial purposes or to operate or run a business, organization, governmental organization, or educational institution.
+</p>
+</blockquote>
+<ol start="4"><li><strong>What are the benefits of purchasing an <a class="ext-link" href="https://shop.oracle.com/apex/f?p=dstore:product:25714122115624::NO:RP,6:P6_LPI,P6_PPI:114347640102492137513432"><span class="icon">​</span>Oracle VirtualBox Extension Pack Enterprise</a> License?</strong>
+</li></ol><blockquote>
+<p>
+Oracle VirtualBox Extension Pack Enterprise License includes the rights to use the Product for commercial purposes or to operate or run a business, organization, governmental organization, or educational institution.
+</p>
+</blockquote>
+<blockquote>
+<p>
+In addition, Oracle VirtualBox Extension Pack Enterprise License comes with world class support from Oracle covering both the Oracle VirtualBox base package and the VirtualBox Extension Pack.
+</p>
+</blockquote>
+<ol start="5"><li><strong>Does the Oracle VirtualBox PUEL provide for trial use of the Oracle <a class="wiki" href="/wiki/VirtualBox">VirtualBox</a> Extension Pack software for evaluation purposes?</strong>
+</li></ol><blockquote>
+<p>
+No, in the past the VirtualBox PUEL provided for 30-day trial use of the VirtualBox Extension Pack software. Trial use has been discontinued with this license.
+</p>
+</blockquote>
+<ol start="6"><li><strong>How do I purchase an <a class="ext-link" href="https://shop.oracle.com/apex/f?p=dstore:product:25714122115624::NO:RP,6:P6_LPI,P6_PPI:114347640102492137513432"><span class="icon">​</span>Oracle VirtualBox Extension Pack Enterprise</a> License?</strong>
+</li></ol><blockquote>
+<p>
+To purchase Oracle VirtualBox Extension Pack Enterprise Licenses, <a class="ext-link" href="https://shop.oracle.com/pls/ostore/f?p=dstore:product:6346313915457813::NO:RP,6:P6_LPI,P6_PROD_HIER_ID:114347640102492137513432,4510278280861805728469"><span class="icon">​</span>visit the Oracle Store</a>, or <a class="ext-link" href="https://www.oracle.com/corporate/contact/"><span class="icon">​</span>contact your local sales office</a>. Oracle VirtualBox Extension Pack Enterprise Named Workstation User Perpetual licenses must be purchased in an initial quantity of at least 100.
+</p>
+</blockquote>
+<ol start="7"><li><strong>May I redistribute the VirtualBox base package binaries?</strong>
+</li></ol><blockquote>
+<p>
+Yes. The GPLv3 license allows you to distribute the VirtualBox base package binaries, in modified or unmodified form, if you adhere to the terms and conditions of the GPLv3. 
+</p>
+</blockquote>
+<ol start="8"><li><strong>What are “VirtualBox Guest Additions”?</strong>
+</li></ol><blockquote>
+<p>
+The “VirtualBox Guest Additions” is a set of software drivers and utilities that are shipped as a subset of the VirtualBox base package and that are installed inside a virtual machine for better performance and usability. Like the VirtualBox base package, the VirtualBox Guest Additions are licensed under the GPLv3.
+</p>
+</blockquote>
+<ol start="9"><li><strong>May I redistribute VirtualBox Guest Additions?</strong>
+</li></ol><blockquote>
+<p>
+Yes. The GPLv3 allows you to distribute the VirtualBox Guest Additions, in modified or unmodified form, if you adhere to the terms and conditions of the GPLv3.
+</p>
+</blockquote>
+<ol start="10"><li><strong>May I redistribute the VirtualBox Extension Pack software?</strong>
+</li></ol><blockquote>
+<p>
+Not without a special license from Oracle. Neither the <a class="wiki" href="/wiki/VirtualBox_PUEL">Personal Use and Educational License</a> nor the Oracle VirtualBox Extension Pack Enterprise license allows you to distribute the VirtualBox Extension Pack binaries. Unless you obtain a separate license from Oracle, you may not make them available on your own websites or other mirrors or distribute them in any other way. If you are interested in obtaining a distribution license, please contact <code>vbox_oem_sales_ww</code><code>@or</code><code>acle.com</code>. 
+</p>
+</blockquote>
+<ol start="11"><li><strong>Which guidelines apply to the use of the name <em>VirtualBox</em>?</strong>
+</li></ol><blockquote>
+<p>
+The term “VirtualBox” has been registered by Oracle as a trademark in various countries. If you choose to ship custom binaries and/or source code revisions of the product, you may not use the VirtualBox name in those versions.
+</p>
+</blockquote>
+<ol start="12"><li><strong>How can I evaluate the VirtualBox Extension Pack software for business and commercial use?</strong>
+</li></ol><blockquote>
+<p>
+The Oracle VirtualBox Extension Pack can be evaluated for 30 days for business and commercial use by downloading it from the <a class="ext-link" href="https://edelivery.oracle.com/"><span class="icon">​</span>Oracle Software Delivery Cloud</a>.
+</p>
+</blockquote>
+<p>
+Last updated 12 September 2024
+</p>
+</div>
+        <div class="trac-modifiedby">
+          <span>
+            <a href="/wiki/Licensing_FAQ?action=diff&amp;version=23" title="Version 23 by Klaus Espenlaub: New PUEL without eval, product name change, FAQ update">Last modified</a>
+ <a class="timeline" href="/timeline?from=2024-09-12T16%3A03%3A14Z&amp;precision=second" title="See timeline at 09/12/2024 04:03:14 PM">2 years ago</a>          </span>
+          <span class="trac-print">
+            Last modified on 09/12/2024 04:03:14 PM
+          </span>
+        </div>
+      </div>
+
+
+
+
+
+<div class="trac-help">
+  <strong>Note:</strong>
+ See   <a href="/wiki/TracWiki">TracWiki</a>
+ for help on using the wiki.
+</div>
+    </div>
+        <!-- # block content (content inherited from layout.html) -->
+    <div id="altlinks">
+      <h3>Download in other formats:</h3>
+      <ul>
+        <li class="last first">
+          <a rel="nofollow" href="/wiki/Licensing_FAQ?format=txt"
+              class="">
+            Plain Text</a>
+        </li>
+      </ul>
+    </div>
+    <!-- # endblock content (content inherited from layout.html) -->
+
+      <!-- # endblock content (placeholder in theme.html) -->
+    </div>
+
+    <div id="footer"><hr/>
+      <a id="tracpowered" href="https://trac.edgewall.org/"
+         ><img src="/chrome/common/trac_logo_mini.png" height="30"
+               width="107" alt="Trac Powered"/></a>
+      <p class="left">
+Powered by         <a href="/about"><strong>Trac 1.4.3.2</strong></a>
+        <br />
+ By         <a href="http://www.edgewall.org/">Edgewall Software</a>
+.      </p>
+      <p class="right"></p>
+    </div>
+    <!--   # include 'site_footer.html' (theme.html) -->
+
+</div><!-- center -->
+<div id="vboxfooter">
+  <p style="text-align:center">
+    <a href="https://www.oracle.com"><span style="background-image: url(/graphics/oracle-logo-new.svg); width: 100px; height: 24px; background-repeat: no-repeat; background-position: 0 11px; background-size: 100% 100%; display: inline-block"></span> &copy; 2025 Oracle</a>
+    <a href="https://www.oracle.com/virtualization/virtualbox/#rc30category-support-services">Support</a>
+    <a href="https://www.oracle.com/html/privacy.html">Privacy </a>
+    /
+    <a href="https://www.oracle.com/legal/privacy/privacy-choices.html"> Do Not Sell My Info</a>
+    <a href="https://www.oracle.com/html/terms.html">Terms of Use</a>
+    <a href="https://www.oracle.com/legal/trademarks.html">Trademark Policy</a>
+    <a href="/wiki/AutomatedAccessEtiquette">Automated Access Etiquette</a>
+  </p>
+</div>
+
+    <!--   end of site_footer.html -->
+    <!-- # endblock body (content inherited from theme.html) -->
+  </body> </html>

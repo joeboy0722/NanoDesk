@@ -1,12 +1,16 @@
+//go:build windows
+
 package clipboard
 
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
 	"image/png"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -14,6 +18,25 @@ import (
 )
 
 var clipboardMu sync.Mutex
+
+// openClipboardWithRetry 在已鎖定 OS 執行緒下開啟 Windows 剪貼簿，
+// 針對他程式短暫占用 (ERROR_ACCESS_DENIED) 進行有限次數退避重試。
+func openClipboardWithRetry(owner uintptr) error {
+	const maxAttempts = 6
+	var lastErr error
+	for i := 0; i < maxAttempts; i++ {
+		opened, _, err := procOpenClipboard.Call(owner)
+		if opened != 0 {
+			return nil
+		}
+		lastErr = err
+		if !errors.Is(err, syscall.Errno(5)) {
+			break
+		}
+		time.Sleep(time.Duration(10*(i+1)) * time.Millisecond)
+	}
+	return lastErr
+}
 
 var (
 	user32   = syscall.NewLazyDLL("user32.dll")
@@ -66,90 +89,65 @@ type dropFiles struct {
 
 // ReadText 讀取 Windows 系統剪貼簿中的純文字
 func ReadText() (string, error) {
-	clipboardMu.Lock()
-	defer clipboardMu.Unlock()
-	avail, _, _ := procIsClipboardFormatAvailable.Call(uintptr(CF_UNICODETEXT))
-	if avail == 0 {
+	batch, _, err := ReadBatch()
+	if err != nil {
+		return "", err
+	}
+	raw := batch["UnicodeText"]
+	if len(raw) < 2 {
 		return "", nil
 	}
-
-	ret, _, err := procOpenClipboard.Call(0)
-	if ret == 0 {
-		return "", fmt.Errorf("開啟剪貼簿失敗: %v", err)
-	}
-	defer procCloseClipboard.Call()
-
-	hData, _, errData := procGetClipboardData.Call(uintptr(CF_UNICODETEXT))
-	if hData == 0 {
-		return "", fmt.Errorf("取得剪貼簿資料失敗: %v", errData)
-	}
-
-	pData, _, errLock := procGlobalLock.Call(hData)
-	if pData == 0 {
-		return "", fmt.Errorf("鎖定剪貼簿記憶體失敗: %v", errLock)
-	}
-	defer procGlobalUnlock.Call(hData)
-
-	size, _, _ := procGlobalSize.Call(hData)
-	if size < 2 || size > 2*1024*1024 {
-		return "", fmt.Errorf("剪貼簿文字過大或損壞")
-	}
-	data := unsafe.Slice((*uint16)(unsafe.Pointer(pData)), int(size/2))
-	for i, ch := range data {
-		if ch == 0 {
-			return syscall.UTF16ToString(data[:i]), nil
+	u := make([]uint16, 0, len(raw)/2)
+	for i := 0; i+1 < len(raw); i += 2 {
+		v := binary.LittleEndian.Uint16(raw[i : i+2])
+		if v == 0 {
+			break
 		}
+		u = append(u, v)
 	}
-	return "", fmt.Errorf("剪貼簿文字沒有結尾")
-
+	return syscall.UTF16ToString(u), nil
 }
 
 // WriteText 將指定字串寫入 Windows 系統剪貼簿
 func WriteText(text string) error {
-	clipboardMu.Lock()
-	defer clipboardMu.Unlock()
 	utf16, err := syscall.UTF16FromString(text)
 	if err != nil {
 		return err
 	}
-
-	sizeBytes := len(utf16) * 2
-
-	hMem, _, errAlloc := procGlobalAlloc.Call(uintptr(GMEM_MOVEABLE), uintptr(sizeBytes))
-	if hMem == 0 {
-		return fmt.Errorf("分配全域記憶體失敗: %v", errAlloc)
+	b := make([]byte, len(utf16)*2)
+	for i, v := range utf16 {
+		binary.LittleEndian.PutUint16(b[i*2:], v)
 	}
+	_, err = WriteBatch(FormatBatch{"UnicodeText": b}, GetSequenceNumber())
+	return err
+}
 
+func setClipboardMem(format uintptr, data []byte) error {
+	hMem, _, _ := procGlobalAlloc.Call(uintptr(GMEM_MOVEABLE), uintptr(len(data)))
+	if hMem == 0 {
+		return errors.New("allocate clipboard memory")
+	}
 	owned := true
 	defer func() {
 		if owned {
 			procGlobalFree.Call(hMem)
 		}
 	}()
-	pMem, _, errLock := procGlobalLock.Call(hMem)
+	pMem, _, _ := procGlobalLock.Call(hMem)
 	if pMem == 0 {
-		return fmt.Errorf("鎖定全域記憶體失敗: %v", errLock)
+		return errors.New("lock clipboard memory")
 	}
-
-	dstSlice := unsafe.Slice((*byte)(unsafe.Pointer(pMem)), sizeBytes)
-	srcSlice := unsafe.Slice((*byte)(unsafe.Pointer(&utf16[0])), sizeBytes)
-	copy(dstSlice, srcSlice)
-
+	copy(unsafe.Slice((*byte)(unsafe.Pointer(pMem)), len(data)), data)
 	procGlobalUnlock.Call(hMem)
 
-	ret, _, errOpen := procOpenClipboard.Call(0)
-	if ret == 0 {
-		return fmt.Errorf("開啟剪貼簿失敗: %v", errOpen)
+	if errOpen := openClipboardWithRetry(0); errOpen != nil {
+		return fmt.Errorf("open clipboard: %w", errOpen)
 	}
 	defer procCloseClipboard.Call()
-
 	procEmptyClipboard.Call()
-
-	retSet, _, errSet := procSetClipboardData.Call(uintptr(CF_UNICODETEXT), hMem)
-	if retSet == 0 {
-		return fmt.Errorf("設定剪貼簿資料失敗: %v", errSet)
+	if retSet, _, _ := procSetClipboardData.Call(format, hMem); retSet == 0 {
+		return errors.New("set clipboard data")
 	}
-
 	owned = false
 	return nil
 }
@@ -158,16 +156,18 @@ func WriteText(text string) error {
 func WriteImagePNG(pngData []byte) error {
 	clipboardMu.Lock()
 	defer clipboardMu.Unlock()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	if len(pngData) > 7*1024*1024 {
-		return fmt.Errorf("PNG 超過 7 MiB")
+		return errors.New("PNG > 7 MiB")
 	}
 	cfg, err := png.DecodeConfig(bytes.NewReader(pngData))
 	if err != nil || !validImageSize(cfg.Width, cfg.Height) {
-		return fmt.Errorf("不合法或過大的 PNG")
+		return errors.New("invalid PNG")
 	}
 	img, err := png.Decode(bytes.NewReader(pngData))
 	if err != nil {
-		return fmt.Errorf("解析 PNG 圖片失敗: %v", err)
+		return err
 	}
 
 	bounds := img.Bounds()
@@ -185,36 +185,18 @@ func WriteImagePNG(pngData []byte) error {
 	headerSize := int(unsafe.Sizeof(bitmapInfoHeader{}))
 	totalSize := headerSize + imageSize
 
-	hMem, _, errAlloc := procGlobalAlloc.Call(uintptr(GMEM_MOVEABLE), uintptr(totalSize))
-	if hMem == 0 {
-		return fmt.Errorf("分配 DIB 記憶體失敗: %v", errAlloc)
-	}
-
-	owned := true
-	defer func() {
-		if owned {
-			procGlobalFree.Call(hMem)
-		}
-	}()
-	pMem, _, errLock := procGlobalLock.Call(hMem)
-	if pMem == 0 {
-		return fmt.Errorf("鎖定 DIB 記憶體失敗: %v", errLock)
-	}
-
-	// 填寫 BITMAPINFOHEADER
-	header := (*bitmapInfoHeader)(unsafe.Pointer(pMem))
+	buf := make([]byte, totalSize)
+	header := (*bitmapInfoHeader)(unsafe.Pointer(&buf[0]))
 	header.BiSize = uint32(headerSize)
 	header.BiWidth = int32(w)
-	header.BiHeight = int32(h) // 正數代表 Bottom-Up (由底至上標準 DIB 格式)
+	header.BiHeight = int32(h)
 	header.BiPlanes = 1
-	header.BiBitCount = 24 // 24-bit BGR
-	header.BiCompression = 0
+	header.BiBitCount = 24
 	header.BiSizeImage = uint32(imageSize)
 
-	// 填寫像素資料 (由底行向上寫入，RGBA 轉 BGR)
-	pixels := unsafe.Slice((*byte)(unsafe.Pointer(pMem)), totalSize)[headerSize:]
+	pixels := buf[headerSize:]
 	for y := 0; y < h; y++ {
-		srcY := h - 1 - y // Bottom-Up 倒轉
+		srcY := h - 1 - y
 		dstRow := pixels[y*rowPitch : (y+1)*rowPitch]
 		for x := 0; x < w; x++ {
 			c := rgba.RGBAAt(x, srcY)
@@ -224,55 +206,39 @@ func WriteImagePNG(pngData []byte) error {
 			dstPixel[2] = c.R
 		}
 	}
-
-	procGlobalUnlock.Call(hMem)
-
-	ret, _, errOpen := procOpenClipboard.Call(0)
-	if ret == 0 {
-		return fmt.Errorf("開啟剪貼簿失敗: %v", errOpen)
-	}
-	defer procCloseClipboard.Call()
-
-	procEmptyClipboard.Call()
-
-	retSet, _, errSet := procSetClipboardData.Call(uintptr(CF_DIB), hMem)
-	if retSet == 0 {
-		return fmt.Errorf("設定 CF_DIB 剪貼簿失敗: %v", errSet)
-	}
-
-	owned = false
-	return nil
+	return setClipboardMem(uintptr(CF_DIB), buf)
 }
 
 // ReadImagePNG 讀取 Windows 系統剪貼簿中的 DIB 圖片，並轉為 PNG 位元組流
 func ReadImagePNG() ([]byte, error) {
 	clipboardMu.Lock()
 	defer clipboardMu.Unlock()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	avail, _, _ := procIsClipboardFormatAvailable.Call(uintptr(CF_DIB))
 	if avail == 0 {
 		return nil, nil // 當前無圖片
 	}
 
-	ret, _, err := procOpenClipboard.Call(0)
-	if ret == 0 {
-		return nil, fmt.Errorf("開啟剪貼簿失敗: %v", err)
+	if err := openClipboardWithRetry(0); err != nil {
+		return nil, fmt.Errorf("open clipboard: %w", err)
 	}
 	defer procCloseClipboard.Call()
 
-	hData, _, errData := procGetClipboardData.Call(uintptr(CF_DIB))
+	hData, _, _ := procGetClipboardData.Call(uintptr(CF_DIB))
 	if hData == 0 {
-		return nil, fmt.Errorf("取得 CF_DIB 資料失敗: %v", errData)
+		return nil, errors.New("get CF_DIB failed")
 	}
 
-	pData, _, errLock := procGlobalLock.Call(hData)
+	pData, _, _ := procGlobalLock.Call(hData)
 	if pData == 0 {
-		return nil, fmt.Errorf("鎖定剪貼簿記憶體失敗: %v", errLock)
+		return nil, errors.New("lock CF_DIB failed")
 	}
 	defer procGlobalUnlock.Call(hData)
 
 	size, _, _ := procGlobalSize.Call(hData)
 	if size < 40 || size > 128*1024*1024 {
-		return nil, fmt.Errorf("不合法的 DIB 大小")
+		return nil, errors.New("invalid DIB size")
 	}
 	img, err := decodeDIB(unsafe.Slice((*byte)(unsafe.Pointer(pData)), int(size)))
 	if err != nil {
@@ -283,7 +249,7 @@ func ReadImagePNG() ([]byte, error) {
 		return nil, err
 	}
 	if buf.Len() > 7*1024*1024 {
-		return nil, fmt.Errorf("圖片超過 7 MiB")
+		return nil, errors.New("image exceeds 7 MiB")
 	}
 	return buf.Bytes(), nil
 }
@@ -293,7 +259,7 @@ func validImageSize(w, h int) bool {
 }
 
 func decodeDIB(data []byte) (*image.RGBA, error) {
-	bad := func() (*image.RGBA, error) { return nil, fmt.Errorf("不支援或損壞的 DIB") }
+	bad := func() (*image.RGBA, error) { return nil, errors.New("invalid DIB") }
 	if len(data) < 40 {
 		return bad()
 	}
@@ -335,6 +301,8 @@ func decodeDIB(data []byte) (*image.RGBA, error) {
 func WriteFileDrop(filePath string) error {
 	clipboardMu.Lock()
 	defer clipboardMu.Unlock()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	utf16, err := syscall.UTF16FromString(filePath)
 	if err != nil {
 		return err
@@ -345,101 +313,19 @@ func WriteFileDrop(filePath string) error {
 	pathBytes := (len(utf16) + 1) * 2 // 多一個 null 寬字元構成雙 null 結尾
 	totalSize := headerSize + pathBytes
 
-	hMem, _, errAlloc := procGlobalAlloc.Call(uintptr(GMEM_MOVEABLE), uintptr(totalSize))
-	if hMem == 0 {
-		return fmt.Errorf("分配 CF_HDROP 記憶體失敗: %v", errAlloc)
-	}
-
-	owned := true
-	defer func() {
-		if owned {
-			procGlobalFree.Call(hMem)
-		}
-	}()
-	pMem, _, errLock := procGlobalLock.Call(hMem)
-	if pMem == 0 {
-		return fmt.Errorf("鎖定 CF_HDROP 記憶體失敗: %v", errLock)
-	}
-
-	df := (*dropFiles)(unsafe.Pointer(pMem))
+	buf := make([]byte, totalSize)
+	df := (*dropFiles)(unsafe.Pointer(&buf[0]))
 	df.PFiles = uint32(headerSize)
-	df.FWide = 1 // Unicode
-
-	// 寫入 UTF-16 路徑
-	data := unsafe.Slice((*byte)(unsafe.Pointer(pMem)), totalSize)[headerSize:]
+	df.FWide = 1
+	data := buf[headerSize:]
 	for i, ch := range utf16 {
 		binary.LittleEndian.PutUint16(data[i*2:], ch)
 	}
-	binary.LittleEndian.PutUint16(data[len(utf16)*2:], 0)
-
-	procGlobalUnlock.Call(hMem)
-
-	ret, _, errOpen := procOpenClipboard.Call(0)
-	if ret == 0 {
-		return fmt.Errorf("開啟剪貼簿失敗: %v", errOpen)
-	}
-	defer procCloseClipboard.Call()
-
-	procEmptyClipboard.Call()
-
-	retSet, _, errSet := procSetClipboardData.Call(uintptr(CF_HDROP), hMem)
-	if retSet == 0 {
-		return fmt.Errorf("設定 CF_HDROP 剪貼簿失敗: %v", errSet)
-	}
-
-	owned = false
-	return nil
+	return setClipboardMem(uintptr(CF_HDROP), buf)
 }
 
 // GetSequenceNumber 取得 Windows 系統剪貼簿變更流水號
 func GetSequenceNumber() uint32 {
 	ret, _, _ := procGetClipboardSequenceNumber.Call()
 	return uint32(ret)
-}
-
-// StartWatcher 啟動背景剪貼簿變動偵測協程 (支援文字與圖片變動自動感知)
-func StartWatcher(interval time.Duration, onTextChange func(string), onImageChange func([]byte), enabled func() bool) func() {
-	done := make(chan struct{})
-	var once sync.Once
-	go func() {
-		lastSeq := GetSequenceNumber()
-		lastText, _ := ReadText()
-
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-done:
-				return
-			case <-ticker.C:
-			}
-			if enabled != nil && !enabled() {
-				continue
-			}
-			curSeq := GetSequenceNumber()
-			if curSeq != lastSeq {
-				lastSeq = curSeq
-
-				// 優先偵測圖片變動
-				if onImageChange != nil {
-					imgBytes, err := ReadImagePNG()
-					if err == nil && len(imgBytes) > 0 {
-						onImageChange(imgBytes)
-						continue
-					}
-				}
-
-				// 偵測文字變動
-				if onTextChange != nil {
-					curText, err := ReadText()
-					if err == nil && curText != "" && curText != lastText {
-						lastText = curText
-						onTextChange(curText)
-					}
-				}
-			}
-		}
-	}()
-	return func() { once.Do(func() { close(done) }) }
 }

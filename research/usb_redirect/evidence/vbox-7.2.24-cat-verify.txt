@@ -1,0 +1,416 @@
+﻿--- VBoxUSB.sys via VBoxUSB.cat (/kp /v) ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSB.sys
+
+File is signed in catalog: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSB.cat
+
+Hash of file (sha1): 751334C20041E5F18194605E6597BFE5401BFC5C
+
+Signing Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2014
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 16 04:41:27 2029
+
+        SHA1 hash: 1906DCF62629B563252C826FDD874EFCEB6856C6
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2014
+
+            Expires:   Wed May 12 02:17:34 2027
+
+            SHA1 hash: 6022340C9F4CB00307DF8DB036D392ADAC766212
+
+
+The signature is timestamped: Tue Dec 15 05:19:29 2026
+
+Timestamp Verified by:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Time-Stamp PCA 2010
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 01 02:32:25 2030
+
+        SHA1 hash: 36056A5662DCADECF82CC14C8B80EC5E0BCC59A6
+
+
+            Issued to: Microsoft Time-Stamp Service
+
+            Issued by: Microsoft Time-Stamp PCA 2010
+
+            Expires:   Wed Jan 12 02:37:38 2028
+
+            SHA1 hash: 3B8E06A52DA388838773DC074F95154E4D7DD350
+
+
+Cross Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2014
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 16 04:41:27 2029
+
+        SHA1 hash: 1906DCF62629B563252C826FDD874EFCEB6856C6
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2014
+
+            Expires:   Wed May 12 02:17:34 2027
+
+            SHA1 hash: 6022340C9F4CB00307DF8DB036D392ADAC766212
+
+
+Successfully verified: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSB.sys
+
+
+Number of files successfully Verified: 1
+
+Number of warnings: 0
+
+Number of errors: 0
+
+--- VBoxUSBMon.sys via VBoxUSBMon.cat (/kp /v) ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSBMon.sys
+
+File is signed in catalog: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSBMon.cat
+
+Hash of file (sha1): C6743CBFF0A740D7CF963E4E0D8A7C77B463D261
+
+Signing Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2014
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 16 04:41:27 2029
+
+        SHA1 hash: 1906DCF62629B563252C826FDD874EFCEB6856C6
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2014
+
+            Expires:   Wed May 12 02:17:34 2027
+
+            SHA1 hash: 6022340C9F4CB00307DF8DB036D392ADAC766212
+
+
+The signature is timestamped: Tue Dec 15 05:19:30 2026
+
+Timestamp Verified by:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Time-Stamp PCA 2010
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 01 02:32:25 2030
+
+        SHA1 hash: 36056A5662DCADECF82CC14C8B80EC5E0BCC59A6
+
+
+            Issued to: Microsoft Time-Stamp Service
+
+            Issued by: Microsoft Time-Stamp PCA 2010
+
+            Expires:   Wed Jan 12 02:37:43 2028
+
+            SHA1 hash: 5ACB377A84B5AE595AD2057279D5182B6C4CCF30
+
+
+Cross Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2014
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 16 04:41:27 2029
+
+        SHA1 hash: 1906DCF62629B563252C826FDD874EFCEB6856C6
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2014
+
+            Expires:   Wed May 12 02:17:34 2027
+
+            SHA1 hash: 6022340C9F4CB00307DF8DB036D392ADAC766212
+
+
+Successfully verified: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSBMon.sys
+
+
+Number of files successfully Verified: 1
+
+Number of warnings: 0
+
+Number of errors: 0
+
+--- VBoxUSB.inf via VBoxUSB.cat (/kp /v) ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSB.inf
+
+File is signed in catalog: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSB.cat
+
+Hash of file (sha1): AAE028D469407C8272494821201B1C72BF2C65A2
+
+Signing Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2014
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 16 04:41:27 2029
+
+        SHA1 hash: 1906DCF62629B563252C826FDD874EFCEB6856C6
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2014
+
+            Expires:   Wed May 12 02:17:34 2027
+
+            SHA1 hash: 6022340C9F4CB00307DF8DB036D392ADAC766212
+
+
+The signature is timestamped: Tue Dec 15 05:19:29 2026
+
+Timestamp Verified by:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Time-Stamp PCA 2010
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 01 02:32:25 2030
+
+        SHA1 hash: 36056A5662DCADECF82CC14C8B80EC5E0BCC59A6
+
+
+            Issued to: Microsoft Time-Stamp Service
+
+            Issued by: Microsoft Time-Stamp PCA 2010
+
+            Expires:   Wed Jan 12 02:37:38 2028
+
+            SHA1 hash: 3B8E06A52DA388838773DC074F95154E4D7DD350
+
+
+Cross Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2014
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 16 04:41:27 2029
+
+        SHA1 hash: 1906DCF62629B563252C826FDD874EFCEB6856C6
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2014
+
+            Expires:   Wed May 12 02:17:34 2027
+
+            SHA1 hash: 6022340C9F4CB00307DF8DB036D392ADAC766212
+
+
+Successfully verified: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSB.inf
+
+
+Number of files successfully Verified: 1
+
+Number of warnings: 0
+
+Number of errors: 0
+
+--- VBoxUSBMon.inf via VBoxUSBMon.cat (/kp /v) ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSBMon.inf
+
+File is signed in catalog: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSBMon.cat
+
+Hash of file (sha1): 76FC61B91F31FC294744A8C957F5289D24F7BAE9
+
+Signing Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2014
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 16 04:41:27 2029
+
+        SHA1 hash: 1906DCF62629B563252C826FDD874EFCEB6856C6
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2014
+
+            Expires:   Wed May 12 02:17:34 2027
+
+            SHA1 hash: 6022340C9F4CB00307DF8DB036D392ADAC766212
+
+
+The signature is timestamped: Tue Dec 15 05:19:30 2026
+
+Timestamp Verified by:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Time-Stamp PCA 2010
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 01 02:32:25 2030
+
+        SHA1 hash: 36056A5662DCADECF82CC14C8B80EC5E0BCC59A6
+
+
+            Issued to: Microsoft Time-Stamp Service
+
+            Issued by: Microsoft Time-Stamp PCA 2010
+
+            Expires:   Wed Jan 12 02:37:43 2028
+
+            SHA1 hash: 5ACB377A84B5AE595AD2057279D5182B6C4CCF30
+
+
+Cross Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2014
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 16 04:41:27 2029
+
+        SHA1 hash: 1906DCF62629B563252C826FDD874EFCEB6856C6
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2014
+
+            Expires:   Wed May 12 02:17:34 2027
+
+            SHA1 hash: 6022340C9F4CB00307DF8DB036D392ADAC766212
+
+
+Successfully verified: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSBMon.inf
+
+
+Number of files successfully Verified: 1
+
+Number of warnings: 0
+
+Number of errors: 0
+

@@ -12,6 +12,7 @@ import (
 	"kvm/core/capture"
 	"kvm/core/desktop"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -41,7 +42,7 @@ func (p *Peer) isAutomationControlling() bool {
 }
 func automationLegacyInput(kind string) bool {
 	switch kind {
-	case "mouse_move", "mouse_button", "mouse_wheel", "key", "type_text", "release_all_keys", "switch_monitor", "take_control", "release_control", "app_command", "special_key", "clipboard_paste", "clipboard_image_paste", "clipboard_batch_key", "clipboard_batch_paste", "sas", "lock":
+	case "mouse_move", "mouse_button", "mouse_wheel", "key", "type_text", "release_all_keys", "switch_monitor", "take_control", "release_control", "app_command", "special_key", "clip_push", "clip_pull", "sas", "lock":
 		return true
 	}
 	return false
@@ -139,7 +140,26 @@ func (p *Peer) executeAutomation(r AutomationReply) (reply AutomationReply) {
 			ms, e := h.AutomationMonitors(c)
 			err = e
 			host, _ := os.Hostname()
-			value = map[string]any{"name": host, "role": p.automationRole(), "monitors": ms}
+			shellKind := "/bin/sh"
+			if runtime.GOOS == "windows" {
+				shellKind = "powershell"
+			} else if runtime.GOOS == "android" {
+				shellKind = "/system/bin/sh"
+			}
+			value = map[string]any{
+				"name":     host,
+				"role":     p.automationRole(),
+				"monitors": ms,
+				"os":       runtime.GOOS,
+				"shell":    shellKind,
+				"capabilities": map[string]any{
+					"capture": true,
+					"input":   true,
+					"shell":   true,
+					"files":   true,
+					"sandbox": runtime.GOOS == "android",
+				},
+			}
 		case "capture":
 			value, err = p.automationCapture(r, c)
 		case "input":

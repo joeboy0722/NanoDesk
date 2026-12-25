@@ -1,0 +1,13 @@
+# 排除下載的第三方二進位、原始碼與解包檔案
+downloads/
+drivers/
+sources/
+tools/
+*.exe
+*.msi
+*.cab
+*.sys
+*.cat
+*.inf
+*.tar.bz2
+*.zip

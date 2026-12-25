@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"kvm/core/clipboard"
@@ -183,7 +184,10 @@ func (e *Engine) CaptureClipboard(sid string, limit int64, allowed func() bool) 
 	}
 	paths, err := clipboard.ReadFileDrop()
 	if err != nil {
-		return clipboard.Snapshot{}, 0, err
+		if !errors.Is(err, errors.ErrUnsupported) {
+			return clipboard.Snapshot{}, 0, err
+		}
+		paths = nil
 	}
 	if before != seq || seq != clipboard.GetSequenceNumber() {
 		return clipboard.Snapshot{}, 0, fmt.Errorf("剪貼簿內容已變更")

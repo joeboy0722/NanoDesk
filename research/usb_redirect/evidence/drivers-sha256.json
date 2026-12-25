@@ -1,0 +1,74 @@
+﻿[
+    {
+        "Group":  "capture",
+        "Name":  "VBoxUSB.cat",
+        "Size":  12011,
+        "SHA256":  "292027C2F0E27BB97573DAD8DC3AB81840701DDC4E76D8B038FC75D479FB0F35"
+    },
+    {
+        "Group":  "capture",
+        "Name":  "VBoxUSB.inf",
+        "Size":  2944,
+        "SHA256":  "01DB85862DD521042C95968A53823AC8DB66400AB19F399FE938274F62CB89B2"
+    },
+    {
+        "Group":  "capture",
+        "Name":  "VBoxUSB.sys",
+        "Size":  188968,
+        "SHA256":  "015F76C5D2BD48012A41983F67C645B4905B93E7E1CF9136617FB8AB9FED708C"
+    },
+    {
+        "Group":  "capture",
+        "Name":  "VBoxUSBMon.cat",
+        "Size":  11959,
+        "SHA256":  "1808147C553B61700644DA2D2641CCA8992FB65E0C4680EFE6583E2E3729ECE0"
+    },
+    {
+        "Group":  "capture",
+        "Name":  "VBoxUSBMon.inf",
+        "Size":  3034,
+        "SHA256":  "5226980D29B9C1783C85F6E3C32DA90D4511AE4A52287F54F6BA62583F51E7C2"
+    },
+    {
+        "Group":  "capture",
+        "Name":  "VBoxUSBMon.sys",
+        "Size":  204432,
+        "SHA256":  "50CB6AF6F2B95F09045D9F5E1D301143165C8C74563C7DE55BE9F900F9D712D0"
+    },
+    {
+        "Group":  "emulation",
+        "Name":  "usbip2_filter.cat",
+        "Size":  11425,
+        "SHA256":  "F259D60BDB5AD9D7A976418BFC9156B788DFCEC9B67C8D05D036EB03FB18FFE1"
+    },
+    {
+        "Group":  "emulation",
+        "Name":  "usbip2_filter.inf",
+        "Size":  2051,
+        "SHA256":  "B7FE01B04793D2F83CF3407601F2C835F1A10C2618E32A52C8FDEF1DA6B79BFF"
+    },
+    {
+        "Group":  "emulation",
+        "Name":  "usbip2_filter.sys",
+        "Size":  61928,
+        "SHA256":  "B93A5FC3C23D56F9B49634742374E32F269E53F764CAA2D5FCB43E3259F7ECED"
+    },
+    {
+        "Group":  "emulation",
+        "Name":  "usbip2_ude.cat",
+        "Size":  11404,
+        "SHA256":  "84DD6CC5985857ADF1514A9EE202210FF3EE1384C9BE40FD49D6810E23E25F3A"
+    },
+    {
+        "Group":  "emulation",
+        "Name":  "usbip2_ude.inf",
+        "Size":  2964,
+        "SHA256":  "1AE9E8DC497929DE1A6BE1291AE1DCA6A19E7FD6C0351E8C266F65DD91F15073"
+    },
+    {
+        "Group":  "emulation",
+        "Name":  "usbip2_ude.sys",
+        "Size":  157200,
+        "SHA256":  "ABD4FC43DCE40E027E4ACC884CBFE92433E026206F6565C5EE5284A39441169A"
+    }
+]

@@ -7,6 +7,15 @@
 *.o
 *.obj
 *.a
+*.syso
+*.apk
+
+# Android 建置產物與本機組態
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
 
 # 測試輸出與暫存畫面
 *.bmp

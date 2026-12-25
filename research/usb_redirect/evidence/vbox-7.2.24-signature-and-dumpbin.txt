@@ -1,0 +1,794 @@
+﻿=== SIGNTOOL VERIFY /kp /v (VBoxUSB.sys, VBoxUSBMon.sys, VBoxUSB.cat, VBoxUSBMon.cat) ===
+--- VBoxUSB.sys ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSB.sys
+
+
+Signature Index: 0 (Primary Signature)
+Hash of file (sha256): 4B9AE2226C17983D6AC0C305845A47EEAACDEF7C16051F35D0044E43A937952F
+
+Signing Certificate Chain:
+    Issued to: DigiCert Assured ID Root CA
+
+    Issued by: DigiCert Assured ID Root CA
+
+    Expires:   Mon Nov 10 08:00:00 2031
+
+    SHA1 hash: 0563B8630D62D75ABBC8AB1E4BDFB5A899B24D43
+
+
+        Issued to: DigiCert Trusted Root G4
+
+        Issued by: DigiCert Assured ID Root CA
+
+        Expires:   Mon Nov 10 07:59:59 2031
+
+        SHA1 hash: A99D5B79E9F1CDA59CDAB6373169D5353F5874C6
+
+
+            Issued to: DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1
+
+            Issued by: DigiCert Trusted Root G4
+
+            Expires:   Tue Apr 29 07:59:59 2036
+
+            SHA1 hash: 7B0F360B775F76C94A12CA48445AA2D2A875701C
+
+
+                Issued to: Oracle America, Inc.
+
+                Issued by: DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1
+
+                Expires:   Wed Jan 12 07:59:59 2028
+
+                SHA1 hash: 2B1BD188256EB612578949A943DE0DDC52D1DF79
+
+
+The signature is timestamped: Tue Dec 15 03:35:24 2026
+
+Timestamp Verified by:
+    Issued to: DigiCert Assured ID Root CA
+
+    Issued by: DigiCert Assured ID Root CA
+
+    Expires:   Mon Nov 10 08:00:00 2031
+
+    SHA1 hash: 0563B8630D62D75ABBC8AB1E4BDFB5A899B24D43
+
+
+        Issued to: DigiCert Trusted Root G4
+
+        Issued by: DigiCert Assured ID Root CA
+
+        Expires:   Mon Nov 10 07:59:59 2031
+
+        SHA1 hash: A99D5B79E9F1CDA59CDAB6373169D5353F5874C6
+
+
+            Issued to: DigiCert Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1
+
+            Issued by: DigiCert Trusted Root G4
+
+            Expires:   Fri Jan 15 07:59:59 2038
+
+            SHA1 hash: 07894D00FC194A17DB273AEB5CF8FACEF14423A4
+
+
+                Issued to: DigiCert SHA256 RSA4096 Timestamp Responder 2026 1
+
+                Issued by: DigiCert Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1
+
+                Expires:   Thu Nov 05 07:59:59 2037
+
+                SHA1 hash: 51D9ABDA034973D84F4266ACA48248E6B369C439
+
+
+
+Number of files successfully Verified: 0
+
+Number of warnings: 0
+
+Number of errors: 1
+
+signtool.exe : SignTool Error: Signing Cert does not chain to a Microsoft Root Cert.
+At line:10 char:12
++   $out += (& $signtool verify /kp /v "$cap\$f" 2>&1)
++            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (SignTool Error:...soft Root Cert.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+--- VBoxUSBMon.sys ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSBMon.sys
+
+
+Signature Index: 0 (Primary Signature)
+Hash of file (sha256): 7659B645614E398EE835BC8C9D93F889A19A3E90378B3B57DD23C575F2902CFC
+
+Signing Certificate Chain:
+    Issued to: DigiCert Assured ID Root CA
+
+signtool.exe : SignTool Error: Signing Cert does not chain to a Microsoft Root Cert.
+At line:10 char:12
++   $out += (& $signtool verify /kp /v "$cap\$f" 2>&1)
++            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (SignTool Error:...soft Root Cert.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    Issued by: DigiCert Assured ID Root CA
+
+    Expires:   Mon Nov 10 08:00:00 2031
+
+    SHA1 hash: 0563B8630D62D75ABBC8AB1E4BDFB5A899B24D43
+
+
+        Issued to: DigiCert Trusted Root G4
+
+        Issued by: DigiCert Assured ID Root CA
+
+        Expires:   Mon Nov 10 07:59:59 2031
+
+        SHA1 hash: A99D5B79E9F1CDA59CDAB6373169D5353F5874C6
+
+
+            Issued to: DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1
+
+            Issued by: DigiCert Trusted Root G4
+
+            Expires:   Tue Apr 29 07:59:59 2036
+
+            SHA1 hash: 7B0F360B775F76C94A12CA48445AA2D2A875701C
+
+
+                Issued to: Oracle America, Inc.
+
+                Issued by: DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1
+
+                Expires:   Wed Jan 12 07:59:59 2028
+
+                SHA1 hash: 2B1BD188256EB612578949A943DE0DDC52D1DF79
+
+
+The signature is timestamped: Tue Dec 15 03:35:25 2026
+
+Timestamp Verified by:
+    Issued to: DigiCert Assured ID Root CA
+
+    Issued by: DigiCert Assured ID Root CA
+
+    Expires:   Mon Nov 10 08:00:00 2031
+
+    SHA1 hash: 0563B8630D62D75ABBC8AB1E4BDFB5A899B24D43
+
+
+        Issued to: DigiCert Trusted Root G4
+
+        Issued by: DigiCert Assured ID Root CA
+
+        Expires:   Mon Nov 10 07:59:59 2031
+
+        SHA1 hash: A99D5B79E9F1CDA59CDAB6373169D5353F5874C6
+
+
+            Issued to: DigiCert Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1
+
+            Issued by: DigiCert Trusted Root G4
+
+            Expires:   Fri Jan 15 07:59:59 2038
+
+            SHA1 hash: 07894D00FC194A17DB273AEB5CF8FACEF14423A4
+
+
+                Issued to: DigiCert SHA256 RSA4096 Timestamp Responder 2026 1
+
+                Issued by: DigiCert Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1
+
+                Expires:   Thu Nov 05 07:59:59 2037
+
+                SHA1 hash: 51D9ABDA034973D84F4266ACA48248E6B369C439
+
+
+
+Number of files successfully Verified: 0
+
+Number of warnings: 0
+
+Number of errors: 1
+
+--- VBoxUSB.cat ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSB.cat
+
+
+Signature Index: 0 (Primary Signature)
+Hash of file (sha256): 2EF7F73968CE26EB972F300AE4C4D2407EEF5ADFD83A3705C2B9149C6FC32229
+
+Signing Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2014
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 16 04:41:27 2029
+
+        SHA1 hash: 1906DCF62629B563252C826FDD874EFCEB6856C6
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2014
+
+            Expires:   Wed May 12 02:17:34 2027
+
+            SHA1 hash: 6022340C9F4CB00307DF8DB036D392ADAC766212
+
+
+The signature is timestamped: Tue Dec 15 05:19:29 2026
+
+Timestamp Verified by:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Time-Stamp PCA 2010
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 01 02:32:25 2030
+
+        SHA1 hash: 36056A5662DCADECF82CC14C8B80EC5E0BCC59A6
+
+
+            Issued to: Microsoft Time-Stamp Service
+
+            Issued by: Microsoft Time-Stamp PCA 2010
+
+            Expires:   Wed Jan 12 02:37:38 2028
+
+            SHA1 hash: 3B8E06A52DA388838773DC074F95154E4D7DD350
+
+
+Cross Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2014
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 16 04:41:27 2029
+
+        SHA1 hash: 1906DCF62629B563252C826FDD874EFCEB6856C6
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2014
+
+            Expires:   Wed May 12 02:17:34 2027
+
+            SHA1 hash: 6022340C9F4CB00307DF8DB036D392ADAC766212
+
+
+
+Successfully verified: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSB.cat
+
+
+Number of files successfully Verified: 1
+
+Number of warnings: 0
+
+Number of errors: 0
+
+--- VBoxUSBMon.cat ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSBMon.cat
+
+
+Signature Index: 0 (Primary Signature)
+Hash of file (sha256): 5176FB5170CF8614F72C87181185BF033425DE17DAECD8D365226AD93578A596
+
+Signing Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2014
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 16 04:41:27 2029
+
+        SHA1 hash: 1906DCF62629B563252C826FDD874EFCEB6856C6
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2014
+
+            Expires:   Wed May 12 02:17:34 2027
+
+            SHA1 hash: 6022340C9F4CB00307DF8DB036D392ADAC766212
+
+
+The signature is timestamped: Tue Dec 15 05:19:30 2026
+
+Timestamp Verified by:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Time-Stamp PCA 2010
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 01 02:32:25 2030
+
+        SHA1 hash: 36056A5662DCADECF82CC14C8B80EC5E0BCC59A6
+
+
+            Issued to: Microsoft Time-Stamp Service
+
+            Issued by: Microsoft Time-Stamp PCA 2010
+
+            Expires:   Wed Jan 12 02:37:43 2028
+
+            SHA1 hash: 5ACB377A84B5AE595AD2057279D5182B6C4CCF30
+
+
+Cross Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2014
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 16 04:41:27 2029
+
+        SHA1 hash: 1906DCF62629B563252C826FDD874EFCEB6856C6
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2014
+
+            Expires:   Wed May 12 02:17:34 2027
+
+            SHA1 hash: 6022340C9F4CB00307DF8DB036D392ADAC766212
+
+
+
+Successfully verified: d:\KVM\research\usb_redirect\drivers\capture\VBoxUSBMon.cat
+
+
+Number of files successfully Verified: 1
+
+Number of warnings: 0
+
+Number of errors: 0
+
+=== GET-AUTHENTICODESIGNATURE ===
+
+
+SignerCertificate      : [Subject]
+                           CN="Oracle America, Inc.", O="Oracle America, Inc.", L=Redwood City, S=California, C=US
+                         
+                         [Issuer]
+                           CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O="DigiCert, Inc.", C=US
+                         
+                         [Serial Number]
+                           0AA18F63F96F11771CBB0B43E4D690B8
+                         
+                         [Not Before]
+                           2025/1/10 上午 08:00:00
+                         
+                         [Not After]
+                           2028/1/12 上午 07:59:59
+                         
+                         [Thumbprint]
+                           2B1BD188256EB612578949A943DE0DDC52D1DF79
+                         
+TimeStamperCertificate : [Subject]
+                           CN=DigiCert SHA256 RSA4096 Timestamp Responder 2026 1, O="DigiCert, Inc.", C=US
+                         
+                         [Issuer]
+                           CN=DigiCert Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1, O="DigiCert, Inc.", C=US
+                         
+                         [Serial Number]
+                           084FDC334F7E454EDBC30F8FF9921835
+                         
+                         [Not Before]
+                           2026/8/5 上午 08:00:00
+                         
+                         [Not After]
+                           2037/11/5 上午 07:59:59
+                         
+                         [Thumbprint]
+                           51D9ABDA034973D84F4266ACA48248E6B369C439
+                         
+Status                 : Valid
+StatusMessage          : Signature verified.
+Path                   : D:\KVM\research\usb_redirect\drivers\capture\VBoxUSB.sys
+SignatureType          : Authenticode
+IsOSBinary             : False
+
+SignerCertificate      : [Subject]
+                           CN="Oracle America, Inc.", O="Oracle America, Inc.", L=Redwood City, S=California, C=US
+                         
+                         [Issuer]
+                           CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O="DigiCert, Inc.", C=US
+                         
+                         [Serial Number]
+                           0AA18F63F96F11771CBB0B43E4D690B8
+                         
+                         [Not Before]
+                           2025/1/10 上午 08:00:00
+                         
+                         [Not After]
+                           2028/1/12 上午 07:59:59
+                         
+                         [Thumbprint]
+                           2B1BD188256EB612578949A943DE0DDC52D1DF79
+                         
+TimeStamperCertificate : [Subject]
+                           CN=DigiCert SHA256 RSA4096 Timestamp Responder 2026 1, O="DigiCert, Inc.", C=US
+                         
+                         [Issuer]
+                           CN=DigiCert Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1, O="DigiCert, Inc.", C=US
+                         
+                         [Serial Number]
+                           084FDC334F7E454EDBC30F8FF9921835
+                         
+                         [Not Before]
+                           2026/8/5 上午 08:00:00
+                         
+                         [Not After]
+                           2037/11/5 上午 07:59:59
+                         
+                         [Thumbprint]
+                           51D9ABDA034973D84F4266ACA48248E6B369C439
+                         
+Status                 : Valid
+StatusMessage          : Signature verified.
+Path                   : D:\KVM\research\usb_redirect\drivers\capture\VBoxUSBMon.sys
+SignatureType          : Authenticode
+IsOSBinary             : False
+
+SignerCertificate      : [Subject]
+                           CN=Microsoft Windows Hardware Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S
+                         =Washington, C=US
+                         
+                         [Issuer]
+                           CN=Microsoft Windows Third Party Component CA 2014, O=Microsoft Corporation, L=Redmond, S=Wa
+                         shington, C=US
+                         
+                         [Serial Number]
+                           33000000849686AEDFB4B66376000000000084
+                         
+                         [Not Before]
+                           2026/5/14 上午 02:17:34
+                         
+                         [Not After]
+                           2027/5/12 上午 02:17:34
+                         
+                         [Thumbprint]
+                           6022340C9F4CB00307DF8DB036D392ADAC766212
+                         
+TimeStamperCertificate : [Subject]
+                           CN=Microsoft Time-Stamp Service, OU=nShield TSS ESN:651A-05E0-D947, OU=Microsoft Ireland Ope
+                         rations Limited, O=Microsoft Corporation, L=Redmond, S=Washington, C=US
+                         
+                         [Issuer]
+                           CN=Microsoft Time-Stamp PCA 2010, O=Microsoft Corporation, L=Redmond, S=Washington, C=US
+                         
+                         [Serial Number]
+                           3300000232B1CEFA701FB5DDC1000100000232
+                         
+                         [Not Before]
+                           2026/10/16 上午 02:37:38
+                         
+                         [Not After]
+                           2028/1/12 上午 02:37:38
+                         
+                         [Thumbprint]
+                           3B8E06A52DA388838773DC074F95154E4D7DD350
+                         
+Status                 : Valid
+StatusMessage          : Signature verified.
+Path                   : D:\KVM\research\usb_redirect\drivers\capture\VBoxUSB.cat
+SignatureType          : Authenticode
+IsOSBinary             : False
+
+SignerCertificate      : [Subject]
+                           CN=Microsoft Windows Hardware Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S
+                         =Washington, C=US
+                         
+                         [Issuer]
+                           CN=Microsoft Windows Third Party Component CA 2014, O=Microsoft Corporation, L=Redmond, S=Wa
+                         shington, C=US
+                         
+                         [Serial Number]
+                           33000000849686AEDFB4B66376000000000084
+                         
+                         [Not Before]
+                           2026/5/14 上午 02:17:34
+                         
+                         [Not After]
+                           2027/5/12 上午 02:17:34
+                         
+                         [Thumbprint]
+                           6022340C9F4CB00307DF8DB036D392ADAC766212
+                         
+TimeStamperCertificate : [Subject]
+                           CN=Microsoft Time-Stamp Service, OU=nShield TSS ESN:431A-05E0-D947, OU=Microsoft Ireland Ope
+                         rations Limited, O=Microsoft Corporation, L=Redmond, S=Washington, C=US
+                         
+                         [Issuer]
+                           CN=Microsoft Time-Stamp PCA 2010, O=Microsoft Corporation, L=Redmond, S=Washington, C=US
+                         
+                         [Serial Number]
+                           33000002359B1679DE4661D42B000100000235
+                         
+                         [Not Before]
+                           2026/10/16 上午 02:37:43
+                         
+                         [Not After]
+                           2028/1/12 上午 02:37:43
+                         
+                         [Thumbprint]
+                           5ACB377A84B5AE595AD2057279D5182B6C4CCF30
+                         
+Status                 : Valid
+StatusMessage          : Signature verified.
+Path                   : D:\KVM\research\usb_redirect\drivers\capture\VBoxUSBMon.cat
+SignatureType          : Authenticode
+IsOSBinary             : False
+
+
+
+
+=== DUMPBIN /IMPORTS ===
+--- VBoxUSB.sys IMPORTS ---
+Microsoft (R) COFF/PE Dumper Version 14.44.35225.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file d:\KVM\research\usb_redirect\drivers\capture\VBoxUSB.sys
+
+File Type: EXECUTABLE IMAGE
+
+  Section contains the following imports:
+
+    ntoskrnl.exe
+             14001C018 Import Address Table
+             140036058 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                          E5 ExFreePoolWithTag
+                         2EA IoAttachDeviceToDeviceStack
+                         435 IofCallDriver
+                         436 IofCompleteRequest
+                         30D IoCreateDevice
+                         326 IoDeleteDevice
+                         329 IoDetachDevice
+                         8CB RtlInitUnicodeString
+                         88D RtlFreeUnicodeString
+                          E3 ExFreePool
+                         5E6 MmProbeAndLockPages
+                         5FD MmUnlockPages
+                         5D2 MmMapLockedPagesSpecifyCache
+                         2E2 IoAllocateMdl
+                         340 IoFreeMdl
+                         356 IoGetDeviceObjectPointer
+                         3AF IoRegisterDeviceInterface
+                         3DB IoSetDeviceInterfaceState
+                         6AB ObfDereferenceObject
+                         BC8 __C_specific_handler
+                          B8 ExAllocatePoolWithTag
+                         343 IoFreeWorkItem
+                         3A1 IoQueueWorkItem
+                         6F6 PoRequestPowerIrp
+                         6FD PoSetPowerState
+                         6BA PoCallDriver
+                         706 PoStartNextPowerIrp
+                         4AF KeInitializeEvent
+                         566 KeWaitForSingleObject
+                         2E0 IoAllocateIrp
+                         2EE IoBuildDeviceIoControlRequest
+                         33D IoFreeIrp
+                         53A KeSetEvent
+                         4B9 KeInitializeTimer
+                         54A KeSetTimer
+                         2F3 IoCancelIrp
+                         526 KeRemoveQueueDpc
+                         51A KeReleaseSpinLock
+                         2E5 IoAllocateWorkItem
+                         457 KeAcquireSpinLockRaiseToDpc
+                         C24 strchr
+                          6E DbgPrint
+                         34F IoGetCurrentProcess
+                         729 PsGetCurrentProcessId
+                         47B KeDelayExecutionThread
+                         BC7 ZwYieldExecution
+                          B3 ExAllocatePool
+                         58D MmAllocateContiguousMemory
+                         5AC MmFreeContiguousMemory
+                         5B7 MmGetPhysicalAddress
+                         5BC MmGetSystemRoutineAddress
+                         B76 ZwQuerySystemInformation
+                         C25 strcmp
+                         5F9 MmSystemRangeStart
+                         4AB KeInitializeDpc
+                         4C2 KeInsertQueueDpc
+                         BC9 __chkstk
+
+    USBD.SYS
+             14001C000 Import Address Table
+             140036040 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                          14 USBD_ParseConfigurationDescriptorEx
+                           4 USBD_CreateConfigurationRequestEx
+
+  Summary
+
+        D000 .data
+        3000 .edata
+        2000 .pdata
+        8000 .rdata
+        1000 .reloc
+        1000 .rsrc
+       1B000 .text
+        1000 INIT
+--- VBoxUSBMon.sys IMPORTS ---
+Microsoft (R) COFF/PE Dumper Version 14.44.35225.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file d:\KVM\research\usb_redirect\drivers\capture\VBoxUSBMon.sys
+
+File Type: EXECUTABLE IMAGE
+
+  Section contains the following imports:
+
+    ntoskrnl.exe
+             14001E000 Import Address Table
+             140039028 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                         8CB RtlInitUnicodeString
+                         9AE RtlUnicodeStringToAnsiString
+                         887 RtlFreeAnsiString
+                         4AF KeInitializeEvent
+                         53A KeSetEvent
+                         566 KeWaitForSingleObject
+                         457 KeAcquireSpinLockRaiseToDpc
+                         51A KeReleaseSpinLock
+                          B3 ExAllocatePool
+                          B8 ExAllocatePoolWithTag
+                          E3 ExFreePool
+                          E5 ExFreePoolWithTag
+                         2DF IoAllocateErrorLogEntry
+                         2F0 IoBuildSynchronousFsdRequest
+                         435 IofCallDriver
+                         436 IofCompleteRequest
+                         30D IoCreateDevice
+                         319 IoCreateSymbolicLink
+                         326 IoDeleteDevice
+                         328 IoDeleteSymbolicLink
+                         356 IoGetDeviceObjectPointer
+                         37C IoInitializeRemoveLockEx
+                         2D8 IoAcquireRemoveLockEx
+                         3BB IoReleaseRemoveLockEx
+                         3BA IoReleaseRemoveLockAndWaitEx
+                         42F IoWriteErrorLogEntry
+                         354 IoGetDeviceInterfaces
+                         6AD ObfReferenceObject
+                         6AB ObfDereferenceObject
+                         C49 wcsncmp
+                         358 IoGetDevicePropertyData
+                         350 IoGetDeviceAttachmentBaseRef
+                         2E0 IoAllocateIrp
+                         2EE IoBuildDeviceIoControlRequest
+                         33D IoFreeIrp
+                         4B9 KeInitializeTimer
+                         54A KeSetTimer
+                         2F3 IoCancelIrp
+                         C2B strncmp
+                         526 KeRemoveQueueDpc
+                         C24 strchr
+                         34F IoGetCurrentProcess
+                         729 PsGetCurrentProcessId
+                          6E DbgPrint
+                         47B KeDelayExecutionThread
+                         BC7 ZwYieldExecution
+                         58D MmAllocateContiguousMemory
+                         5AC MmFreeContiguousMemory
+                         5B7 MmGetPhysicalAddress
+                         BC8 __C_specific_handler
+                         5BC MmGetSystemRoutineAddress
+                         B76 ZwQuerySystemInformation
+                         C25 strcmp
+                         5F9 MmSystemRangeStart
+                         4AB KeInitializeDpc
+                         4C2 KeInsertQueueDpc
+                         BC9 __chkstk
+
+  Summary
+
+        D000 .data
+        3000 .edata
+        2000 .pdata
+        9000 .rdata
+        1000 .reloc
+        1000 .rsrc
+       1D000 .text
+        1000 INIT
+=== DUMPBIN /HEADERS (subsystem/arch) ===
+--- VBoxUSB.sys HEADERS ---
+
+            8664 machine (x64)
+        6B204487 time date stamp Tue Dec 15 03:33:27 2026
+              22 characteristics
+            6.00 subsystem version
+               1 subsystem (Native)
+            41E0 DLL characteristics
+        00000001 extended DLL characteristics
+
+
+
+--- VBoxUSBMon.sys HEADERS ---
+
+            8664 machine (x64)
+        6B204487 time date stamp Tue Dec 15 03:33:27 2026
+              22 characteristics
+            6.00 subsystem version
+               1 subsystem (Native)
+            41E0 DLL characteristics
+        00000001 extended DLL characteristics
+
+
+

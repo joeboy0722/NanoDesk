@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NanoDesk</string>
+    <string name="accessibility_service_description">NanoDesk Remote Control Accessibility Service: converts remote pointer, gesture, and text input into local actions only during authorized sessions.</string>
+
+    <!-- Status & Common -->
+    <string name="status_unconfigured">Server Not Set</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_online">Online</string>
+    <string name="status_offline">Offline</string>
+    <string name="id_placeholder">--- --- ----</string>
+    <string name="action_copy">Copy ID</string>
+    <string name="copied_toast">Copied to clipboard</string>
+    <string name="btn_settings">Settings</string>
+    <string name="btn_back">Back</string>
+
+    <!-- Home -->
+    <string name="section_remote_connect">Connect to Remote Computer</string>
+    <string name="hint_remote_id">Enter 10-digit ID</string>
+    <string name="btn_connect">Connect</string>
+    <string name="err_server_first">Configure a server in Settings first</string>
+    <string name="err_invalid_id">Please enter a valid 10-digit Remote ID</string>
+
+    <string name="label_device_id">This Device ID</string>
+    <string name="conn_stats_fmt">Inbound: %1$d · Outbound: %2$d</string>
+    <string name="conn_stats_idle">No active connections</string>
+
+    <string name="section_host_share">Host Screen Sharing</string>
+    <string name="capture_idle">Screen Share: Idle</string>
+    <string name="capture_active">Screen Share: Streaming (%1$s)</string>
+    <string name="btn_start_share">Start Screen Share</string>
+    <string name="btn_stop_share">Stop Screen Share</string>
+
+    <string name="section_recent">Recent Connections</string>
+    <string name="recent_empty">No recent connections yet. Successful connections are saved here.</string>
+    <string name="recent_saved_pwd">Password saved</string>
+    <string name="recent_manual_auth">Ask approval</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_delete">Delete</string>
+    <string name="edit_computer_title">Edit Saved Computer</string>
+    <string name="hint_computer_name">Display Name (Optional)</string>
+    <string name="hint_saved_pwd">Password (blank to clear)</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="section_general">General</string>
+    <string name="general_desc">NanoDesk Android can act as both controller and host. It connects automatically in the background; Windows lock-screen service and desktop MCP server are not supported on Android.</string>
+    <string name="label_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="label_default_mode">Default Input Mode</string>
+    <string name="mode_direct">Direct Touch</string>
+    <string name="mode_trackpad">Trackpad</string>
+
+    <string name="section_server_cfg">Connection &amp; Server</string>
+    <string name="hint_server_url">Server URL (https://host:port)</string>
+    <string name="hint_access_key">Access Key (Optional)</string>
+    <string name="tls_status_custom">TLS Certificate: Custom CA configured</string>
+    <string name="tls_status_system">TLS Certificate: System default trust store</string>
+    <string name="btn_tls_import">Import PEM</string>
+    <string name="btn_tls_view">View / Replace</string>
+    <string name="btn_tls_clear">Clear</string>
+    <string name="tls_dialog_title">Self-signed Public CA PEM</string>
+    <string name="hint_ca_pem">Paste -----BEGIN CERTIFICATE----- PEM</string>
+
+    <string name="section_security">Security &amp; Access</string>
+    <string name="hint_pwd_view">View-only Password (Optional)</string>
+    <string name="hint_pwd_std">Standard Control Password (Optional)</string>
+    <string name="hint_pwd_admin">Admin Control Password (Optional)</string>
+    <string name="a11y_enabled">Accessibility: Enabled (Remote input allowed)</string>
+    <string name="a11y_disabled">Accessibility: Disabled (View only)</string>
+    <string name="btn_a11y_guide">Enable Accessibility</string>
+
+    <string name="section_audio_files">Audio &amp; Files</string>
+    <string name="audio_cap_supported">System Audio Capture: Supported (API %1$d)</string>
+    <string name="audio_cap_unsupported">System Audio Capture: Unsupported (Requires API 29+)</string>
+    <string name="received_files_fmt">Received Files: %1$d (%2$s)</string>
+    <string name="btn_clear_received">Clear Received Files</string>
+
+    <string name="section_about_diag">About &amp; Diagnostics</string>
+    <string name="mcp_status_disabled">MCP AI Control: Disabled on Android by default</string>
+    <string name="btn_clear_log">Clear Log</string>
+    <string name="btn_copy_log">Copy Log</string>
+    <string name="btn_save_apply">Save &amp; Apply</string>
+
+    <!-- Dialogs -->
+    <string name="approval_title">NanoDesk — Connection Request</string>
+    <string name="approval_msg">Remote device %1$s (%2$s) requests access. Choose a role:</string>
+    <string name="approval_view">View Only</string>
+    <string name="approval_standard">Standard</string>
+    <string name="approval_admin">Admin</string>
+    <string name="approval_reject">Reject</string>
+
+    <string name="a11y_guide_title">Enable Accessibility Control</string>
+    <string name="a11y_guide_msg_13">Sideloaded APKs (Android 13+) lock restricted settings by default:\n\n1. Open Accessibility and tap NanoDesk Remote Control.\n2. Open App Info → top-right menu → Allow restricted settings.\n3. Return to Accessibility and enable the service.</string>
+    <string name="a11y_guide_msg_legacy">Enable NanoDesk Remote Control in system Accessibility settings to allow remote touch, drag, and navigation.</string>
+    <string name="btn_open_a11y">Open Accessibility</string>
+    <string name="btn_app_info">App Info</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="btn_save">Save</string>
+
+    <!-- Viewer -->
+    <string name="viewer_connecting">Connecting %1$s…</string>
+    <string name="viewer_channel_ready">Channel ready. Choose authorization</string>
+    <string name="viewer_auth_hint">Request host approval or enter unattended password</string>
+    <string name="btn_request_auth">Request</string>
+    <string name="hint_viewer_pwd">Unattended password</string>
+    <string name="btn_pwd_login">Login</string>
+    <string name="role_view">View</string>
+    <string name="role_standard">Standard</string>
+    <string name="role_admin">Admin</string>
+    <string name="role_none">Pending</string>
+    <string name="btn_keyboard">Keys</string>
+    <string name="btn_control_take">Take Ctrl</string>
+    <string name="btn_control_release">Release</string>
+    <string name="btn_laser">Pointer</string>
+    <string name="btn_chat">Chat</string>
+    <string name="btn_members">Members</string>
+    <string name="btn_info">Info</string>
+    <string name="btn_audio_on">Audio:On</string>
+    <string name="btn_audio_off">Audio:Off</string>
+    <string name="btn_clipboard">Clip</string>
+    <string name="btn_file">File</string>
+    <string name="btn_monitor">Screen</string>
+    <string name="btn_reset_zoom">Reset</string>
+    <string name="btn_fullscreen">Full</string>
+    <string name="btn_disconnect">Close</string>
+    <string name="hint_type_text">Type text to remote…</string>
+    <string name="hint_chat_input">Send a chat message…</string>
+    <string name="btn_send">Send</string>
+    <string name="btn_scan_qr">Scan QR</string>
+    <string name="btn_import_profile">Import Profile</string>
+    <string name="btn_export_profile">Export Profile</string>
+    <string name="cb_export_include_key">Include Access Key on export (off by default)</string>
+    <string name="qr_scan_hint">Align NanoDesk setup QR Code within frame</string>
+    <string name="qr_camera_denied">Camera permission denied</string>
+    <string name="qr_camera_open_fail">Failed to open camera</string>
+    <string name="profile_confirm_title">Confirm Connection Profile</string>
+    <string name="btn_apply">Apply</string>
+</resources>

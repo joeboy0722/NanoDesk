@@ -48,6 +48,7 @@ void ND_Authenticated(const char *session, int role);
 void ND_Monitor(const char *session, int index, int number, int width, int height, int primary, int selected);
 void ND_ClearMonitors(const char *session);
 void ND_Clipboard(const char *session, int enabled);
+void ND_RemoteOS(const char *session, const char *osName);
 void ND_Control(const char *session, int isController, int localActive);
 void ND_Approval(const char *session, const char *request, const char *identity);
 void ND_CloseApproval(const char *session);
@@ -77,6 +78,8 @@ void ND_CursorShape(const char *session, const char *shape);
 void ND_TestVideoWindow(const char*,int);
 int ND_TestText(unsigned char*,int,int);
 unsigned char* ND_DecoderPixels(void*);
+void ND_ShowQR(const char *matrix, int size, const char *summary);
+int ND_Confirm(const char *title, const char *message);
 #ifdef __cplusplus
 }
 #endif

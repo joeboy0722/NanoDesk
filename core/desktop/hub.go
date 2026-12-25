@@ -1,11 +1,11 @@
 package desktop
 
 import (
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"kvm/core/streamtrace"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -57,15 +57,9 @@ type Client struct {
 	jsonChan               chan outboundMessage
 	done                   chan struct{}
 	queueMu                sync.Mutex
-	needsKey               bool
-	clipboardEnabled       bool
-	clipboardBatch         bool
-	clipboardVersioned     bool
-	clipboardChange        uint64
-	clipboardErrorSequence uint32
-	clipboardError         string
-	clipboardSequence      uint32
-	clipboardGeneration    uint64
+	needsKey         bool
+	clipboardEnabled bool
+	clipCoord        *clipboard.SyncCoordinator
 }
 
 // 安全發送 JSON 控制文字訊息 (獨立逾時保護，不阻塞其他協程)
@@ -82,7 +76,7 @@ func (c *Client) safeSendJSON(msg interface{}) error {
 	private := false
 	if m, ok := msg.(map[string]interface{}); ok {
 		if kind, ok := m["type"].(string); ok {
-			private = strings.HasPrefix(kind, "clipboard_")
+			private = strings.HasPrefix(kind, "clip_")
 		}
 	}
 	select {
@@ -179,11 +173,12 @@ type StreamHub struct {
 	done        chan struct{}
 	stopOnce    sync.Once
 	startOnce   sync.Once
-	stopWatcher func()
 	mu          sync.Mutex
 	inputMu     sync.Mutex
 	streamMu    sync.Mutex
 
+	externalEncodedVideo bool
+	onKeyframeRequest    func()
 	lastRecovery         time.Time
 	lastControlBroadcast time.Time
 	lastLocalOverride    bool
@@ -198,54 +193,9 @@ type StreamHub struct {
 	inputCtrl            remoteInput
 	authMgr              *auth.AuthManager
 	hostGUI              HostUI
-	currentController    *Client
-	nativeClipboardMu    sync.Mutex
-	sharedClipboard      sharedNativeClipboard
-	clipboardSequenceNow func() uint32
-	controllerExpiry     time.Time
-}
-
-func newStreamHub() (*StreamHub, error) {
-	// 優先採用 DXGI GPU 高速擷取引擎，失敗則回退 GDI
-	var capEngine capture.Capturer = capture.NewDXGICapturer()
-	engineName := "DXGI (GPU 顯存直取)"
-	if err := capEngine.Init(); err != nil {
-		fmt.Printf("⚠️ DXGI 不可用 (%v)，切換為 GDI 備援引擎...\n", err)
-		capEngine = capture.NewGDICapturer()
-		engineName = "GDI (桌面合成備援)"
-		if err := capEngine.Init(); err != nil {
-			return nil, fmt.Errorf("所有擷取引擎皆初始化失敗: %v", err)
-		}
-	}
-
-	monitors := capEngine.GetMonitors()
-	if len(monitors) == 0 {
-		capEngine.Close()
-		return nil, fmt.Errorf("未偵測到任何活動顯示器")
-	}
-
-	fmt.Printf("✅ 畫面擷取引擎就緒: 【%s】\n", engineName)
-
-	inputCtrl := input.NewInputController()
-
-	hub := &StreamHub{
-		done:    make(chan struct{}),
-		clients: make(map[*Client]bool),
-
-		capEngine:      capEngine,
-		monitors:       monitors,
-		currentMonitor: primaryMonitor(monitors),
-		requestKeyNext: true,
-		inputCtrl:      inputCtrl,
-	}
-
-	// Initialize at the primary monitor's resolution and available video budget.
-	if err := hub.initEncoderForCurrentMonitor(); err != nil {
-		capEngine.Close()
-		return nil, fmt.Errorf("初始化 H.264 編碼器失敗: %v", err)
-	}
-
-	return hub, nil
+	currentController *Client
+	clipMgr           *clipboard.PlatformManager
+	controllerExpiry  time.Time
 }
 
 // 為當前選中的螢幕初始化對應解析度的 H.264 編碼器
@@ -327,6 +277,7 @@ func (h *StreamHub) sendInitInfo(c *Client) {
 
 	c.safeSendJSON(map[string]interface{}{
 		"type":             "init",
+		"os":               runtime.GOOS,
 		"monitors":         monitors,
 		"current":          curMon,
 		"max_upload_bytes": maxUploadBytes.Load(),
@@ -666,57 +617,18 @@ func (h *StreamHub) broadcast(data []byte, frame *capture.Frame, rate int) {
 
 	for _, c := range clients {
 		packet := data
-		if enhancer, ok := c.conn.(interface {
-			EnhanceVideo([]byte, []byte, int, int, int) []byte
-		}); ok {
-			packet = enhancer.EnhanceVideo(data, frame.Data, frame.Width, frame.Height, rate)
+		if frame != nil {
+			if enhancer, ok := c.conn.(interface {
+				EnhanceVideo([]byte, []byte, int, int, int) []byte
+			}); ok {
+				packet = enhancer.EnhanceVideo(data, frame.Data, frame.Width, frame.Height, rate)
+			}
 		}
 		if c.enqueueFrame(packet) {
 			h.requestKeyframe()
 		}
 	}
 
-}
-
-// 廣播剪貼簿純文字給具備一般控制 (RoleStandard) 以上之客戶端
-func (h *StreamHub) broadcastClipboard(text string) {
-	msg := map[string]interface{}{
-		"type": "clipboard_sync",
-		"text": text,
-	}
-	h.mu.Lock()
-	clients := make([]*Client, 0, len(h.clients))
-	for c := range h.clients {
-		if h.clipboardAllowedLocked(c) && !c.clipboardBatch {
-			clients = append(clients, c)
-		}
-	}
-	h.mu.Unlock()
-
-	for _, c := range clients {
-		c.safeSendJSON(msg)
-	}
-}
-
-// 廣播剪貼簿圖片 (PNG Base64) 給具備一般控制 (RoleStandard) 以上之客戶端
-func (h *StreamHub) broadcastClipboardImage(pngBytes []byte) {
-	b64 := base64.StdEncoding.EncodeToString(pngBytes)
-	msg := map[string]interface{}{
-		"type": "clipboard_image_sync",
-		"data": b64,
-	}
-	h.mu.Lock()
-	clients := make([]*Client, 0, len(h.clients))
-	for c := range h.clients {
-		if h.clipboardAllowedLocked(c) && !c.clipboardBatch {
-			clients = append(clients, c)
-		}
-	}
-	h.mu.Unlock()
-
-	for _, c := range clients {
-		c.safeSendJSON(msg)
-	}
 }
 
 // watchCursorShape 定期檢查系統游標型態，僅在變更時廣播給已授權的觀看者。
@@ -1125,103 +1037,10 @@ func (h *StreamHub) handleClientCommand(client *Client, msgBytes []byte) {
 			go h.broadcastControlState()
 		}
 
-	case "clipboard_auto":
-		if enabled, ok := cmd["enabled"].(bool); ok {
-			h.mu.Lock()
-			if client.clipboardEnabled != enabled {
-				client.clipboardGeneration++
-			}
-			client.clipboardEnabled = enabled
-			h.mu.Unlock()
-		}
+	case clipboard.MsgClipHello, clipboard.MsgClipAuto, clipboard.MsgClipPush,
+		clipboard.MsgClipAck, clipboard.MsgClipNack, clipboard.MsgClipPull:
+		h.HandleClipCommand(client, cmdType, msgBytes)
 		return
-	case "clipboard_sync":
-		if !h.clipboardAllowed(client) {
-			return
-		}
-		if role < auth.RoleStandard {
-			return // 僅觀看者禁止寫入剪貼簿
-		}
-		if txt, ok := cmd["text"].(string); ok && txt != "" {
-			cur, _ := clipboard.ReadText()
-			if cur != txt {
-				clipboard.WriteText(txt)
-			}
-		}
-
-	case "clipboard_paste":
-		if role < auth.RoleStandard {
-			return
-		}
-		acquired, reason := h.tryAcquireControl(client)
-		if !acquired {
-			client.safeSendJSON(map[string]interface{}{"type": "control_denied", "message": reason})
-			return
-		}
-		if txt, ok := cmd["text"].(string); ok && txt != "" {
-			if err := clipboard.WriteText(txt); err != nil {
-				client.safeSendJSON(map[string]interface{}{"type": "operation_error", "message": err.Error()})
-				return
-			}
-			// 保證 Windows 剪貼簿寫入完成 (25ms)，緊接著精確觸發一次 Ctrl+V 貼上
-			time.Sleep(25 * time.Millisecond)
-			h.inputCtrl.SendKey(0x11, true) // VK_CONTROL
-			h.inputCtrl.SendKey(0x56, true) // VK_V
-			time.Sleep(10 * time.Millisecond)
-			h.inputCtrl.SendKey(0x56, false)
-			h.inputCtrl.SendKey(0x11, false)
-		}
-
-	case "clipboard_image_paste", "clipboard_image_upload":
-		if cmdType == "clipboard_image_upload" && !h.clipboardAllowed(client) {
-			return
-		}
-		if role < auth.RoleStandard {
-			return // 僅觀看者禁止上傳截圖
-		}
-		acquired, reason := h.tryAcquireControl(client)
-		if !acquired {
-			client.safeSendJSON(map[string]interface{}{"type": "control_denied", "message": reason})
-			return
-		}
-		if b64, ok := cmd["data"].(string); ok && b64 != "" {
-			if imgBytes, err := base64.StdEncoding.DecodeString(b64); err == nil {
-				if err := clipboard.WriteImagePNG(imgBytes); err != nil {
-					client.safeSendJSON(map[string]interface{}{"type": "operation_error", "message": err.Error()})
-					return
-				}
-				// 若為使用者按 Ctrl+V 的主動貼上請求，觸發一次 Ctrl+V 貼上
-				if cmdType == "clipboard_image_paste" {
-					time.Sleep(30 * time.Millisecond)
-					h.inputCtrl.SendKey(0x11, true) // VK_CONTROL
-					h.inputCtrl.SendKey(0x56, true) // VK_V
-					time.Sleep(10 * time.Millisecond)
-					h.inputCtrl.SendKey(0x56, false)
-					h.inputCtrl.SendKey(0x11, false)
-				}
-			}
-		}
-
-	case "clipboard_get":
-		if !h.clipboardAllowed(client) {
-			return
-		}
-		txt, _ := clipboard.ReadText()
-		client.safeSendJSON(map[string]interface{}{
-			"type": "clipboard_data",
-			"text": txt,
-		})
-
-	case "clipboard_set":
-		if !h.isController(client) {
-			return
-		}
-		if role < auth.RoleStandard {
-			return
-		}
-		if txt, ok := cmd["text"].(string); ok {
-			clipboard.WriteText(txt)
-		}
 
 	case "type_text":
 		if role < auth.RoleStandard {

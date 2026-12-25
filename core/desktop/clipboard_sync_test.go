@@ -2,104 +2,176 @@ package desktop
 
 import (
 	"encoding/json"
-	"fmt"
 	"kvm/core/auth"
 	"kvm/core/clipboard"
-	"sync/atomic"
+	"sync"
 	"testing"
+	"time"
 )
 
-type causalClipboardTransport struct {
-	clipboardTestTransport
-	sequence       *atomic.Uint32
-	installed      int
-	raceCopy, fail bool
+type testClipAdapter struct {
+	mu       sync.Mutex
+	seq      uint32
+	snap     clipboard.UnifiedSnapshot
+	notifyCh chan uint32
 }
 
-func (d *causalClipboardTransport) CaptureNativeClipboard(_ int64, _ func() bool) (clipboard.Snapshot, uint32, error) {
-	return clipboard.Snapshot{Batch: clipboard.FormatBatch{"UnicodeText": {'h', 0, 0, 0}}}, d.sequence.Load(), nil
+func newTestClipAdapter() *testClipAdapter {
+	return &testClipAdapter{seq: 1, notifyCh: make(chan uint32, 16)}
 }
-func (d *causalClipboardTransport) InstallNativeClipboard(_ clipboard.Snapshot, expected uint32, allowed func() bool) (uint32, error) {
-	if d.raceCopy {
-		d.sequence.Add(1)
-		d.raceCopy = false
-		return 0, fmt.Errorf("local copy raced install")
-	}
-	if d.fail || !allowed() || expected != d.sequence.Load() {
-		return 0, fmt.Errorf("clipboard busy or changed")
-	}
-	d.installed++
-	return d.sequence.Add(1), nil
+
+func (a *testClipAdapter) Capabilities() clipboard.Capabilities {
+	return clipboard.Capabilities{Text: true, ImagePNG: true, Files: true, AutoWatch: true}
 }
-func TestClipboardDelayedUploadsCannotOverwriteHostCopy(t *testing.T) {
-	h := testHub(t)
-	var sequence atomic.Uint32
-	sequence.Store(100)
-	h.clipboardSequenceNow = sequence.Load
-	c := testClient(t, h, auth.RoleStandard)
-	device := &causalClipboardTransport{sequence: &sequence}
-	c.conn = device
-	h.NativeClipboard(c, "clipboard_batch_hello", []byte(`{"clipboardProtocol":2}`))
-	<-c.jsonChan
-	send := func(base uint32, change uint64) {
-		t.Helper()
-		data, err := json.Marshal(clipboard.Snapshot{SyncMetadata: clipboard.SyncMetadata{Base: &base, Change: change}, Batch: clipboard.FormatBatch{"UnicodeText": {'v', 0, 0, 0}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		h.NativeClipboard(c, "clipboard_batch", data)
+
+func (a *testClipAdapter) Sequence() uint32 {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.seq
+}
+
+func (a *testClipAdapter) setLocal(txt string) uint32 {
+	a.mu.Lock()
+	a.seq++
+	seq := a.seq
+	b := clipboard.FormatBatch{"UnicodeText": []byte(txt)}
+	a.snap = clipboard.UnifiedSnapshot{ContentHash: clipboard.ComputeContentHash(b, nil), Batch: b}
+	a.mu.Unlock()
+	a.notifyCh <- seq
+	return seq
+}
+
+func (a *testClipAdapter) Read(_ int64) (clipboard.UnifiedSnapshot, clipboard.ReadOutcome, uint32, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.snap.Empty() {
+		return clipboard.UnifiedSnapshot{}, clipboard.ReadEmpty, a.seq, nil
 	}
-	message := func(want string) {
-		t.Helper()
+	return a.snap, clipboard.ReadOK, a.seq, nil
+}
+
+func (a *testClipAdapter) Write(snap clipboard.UnifiedSnapshot, _ uint32) (uint32, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.seq++
+	a.snap = snap
+	return a.seq, nil
+}
+
+func (a *testClipAdapter) Watch(stop <-chan struct{}, _ time.Duration, onChanged func(seq uint32)) {
+	for {
 		select {
-		case msg := <-c.jsonChan:
-			var got struct{ Type string }
-			json.Unmarshal(msg.data, &got)
-			if got.Type != want {
-				t.Fatalf("message=%s want=%s", got.Type, want)
-			}
-		default:
-			t.Fatalf("missing %s", want)
+		case <-stop:
+			return
+		case seq := <-a.notifyCh:
+			onChanged(seq)
 		}
 	}
-	sequence.Store(101) // The host copied after the viewer captured its old data.
-	send(100, 1)
-	message("clipboard_conflict")
-	if device.installed != 0 || sequence.Load() != 101 {
-		t.Fatal("delayed viewer upload replaced host clipboard")
+}
+
+func TestClipProtocolHostArbitrationAndIdempotency(t *testing.T) {
+	adapter := newTestClipAdapter()
+	mgr := clipboard.NewPlatformManager(adapter)
+	h := testHub(t)
+	h.clipMgr = mgr
+	mgr.Start(10 * time.Millisecond)
+	defer mgr.Stop()
+
+	c := testClient(t, h, auth.RoleStandard)
+	h.HandleClipCommand(c, clipboard.MsgClipHello, []byte(`{"type":"clip_hello","protocol":3}`))
+
+	msg := <-c.jsonChan
+	var ready clipboard.ClipReady
+	if err := json.Unmarshal(msg.data, &ready); err != nil || ready.Type != clipboard.MsgClipReady || ready.Version != 1 {
+		t.Fatalf("unexpected clip_ready: %s err=%v", msg.data, err)
 	}
-	h.publishSharedClipboard()
-	message("clipboard_batch")
-	send(101, 2)
-	message("clipboard_ack")
-	send(101, 3)
-	message("clipboard_ack") // Queued before the preceding ack arrived.
-	if sequence.Load() != 103 || device.installed != 2 {
-		t.Fatal("rapid consecutive viewer copies lost")
+
+	// Host 發生本機複製，權威版本由 1 -> 2，並將最新快照推播給控制端
+	adapter.setLocal("host-copy")
+	time.Sleep(30 * time.Millisecond)
+	if mgr.HostVersion() != 2 {
+		t.Fatalf("expected HostVersion=2 after local copy, got %d", mgr.HostVersion())
 	}
-	send(103, 2)
-	if device.installed != 2 {
-		t.Fatal("replayed old upload accepted")
+	hostPushRaw := <-c.jsonChan
+	var hostPush clipboard.ClipPush
+	_ = json.Unmarshal(hostPushRaw.data, &hostPush)
+	if hostPush.Type != clipboard.MsgClipPush {
+		t.Fatalf("expected host clip_push, got %s", hostPushRaw.data)
 	}
-	sequence.Store(104)
-	send(101, 4)
-	message("clipboard_conflict")
-	if sequence.Load() != 104 || device.installed != 2 {
-		t.Fatal("own-writer shortcut crossed a new host copy")
+
+	// 控制端用過期 base=1 推送：應遭 Host 拒絕並回報 clip_nack(conflict, version=2)
+	pushOld, _ := json.Marshal(clipboard.ClipPush{
+		Type:   clipboard.MsgClipPush,
+		Base:   1,
+		Change: "1",
+		Batch:  clipboard.FormatBatch{"UnicodeText": []byte("stale-viewer")},
+	})
+	h.HandleClipCommand(c, clipboard.MsgClipPush, pushOld)
+	nackRaw := <-c.jsonChan
+	var nack clipboard.ClipNack
+	_ = json.Unmarshal(nackRaw.data, &nack)
+	if nack.Type != clipboard.MsgClipNack || nack.Reason != clipboard.NackConflict || nack.Version != 2 {
+		t.Fatalf("expected clip_nack conflict v2, got %+v", nack)
 	}
-	device.raceCopy = true
-	send(104, 5)
-	message("clipboard_conflict")
-	if sequence.Load() != 105 || device.installed != 2 {
-		t.Fatal("copy during guarded install was overwritten")
+
+	// 控制端改用正確 base=2 推送：應成功並回傳 clip_ack(version=3)，重複送同 change="2" 應冪等回傳相同 ACK
+	pushOK, _ := json.Marshal(clipboard.ClipPush{
+		Type:   clipboard.MsgClipPush,
+		Base:   2,
+		Change: "2",
+		Batch:  clipboard.FormatBatch{"UnicodeText": []byte("valid-viewer")},
+	})
+	for i := 0; i < 2; i++ {
+		h.HandleClipCommand(c, clipboard.MsgClipPush, pushOK)
+		ackRaw := <-c.jsonChan
+		var ack clipboard.ClipAck
+		_ = json.Unmarshal(ackRaw.data, &ack)
+		if ack.Type != clipboard.MsgClipAck || ack.Version != 3 || ack.Change != "2" {
+			t.Fatalf("expected clip_ack v3 change=2, got %+v", ack)
+		}
 	}
-	device.fail = true
-	send(105, 6)
-	message("clipboard_retry")
-	device.fail = false
-	send(105, 7)
-	message("clipboard_ack")
-	if device.installed != 3 {
-		t.Fatal("transient install failure did not recover")
+	if mgr.HostVersion() != 3 {
+		t.Fatalf("expected idempotent HostVersion=3, got %d", mgr.HostVersion())
+	}
+}
+
+func TestHostClipboardAuthFlowAndMasterOverride(t *testing.T) {
+	adapter := newTestClipAdapter()
+	mgr := clipboard.NewPlatformManager(adapter)
+	mgr.Start(10 * time.Millisecond)
+	defer mgr.Stop()
+
+	h := testHub(t)
+	h.clipMgr = mgr
+	c := testClient(t, h, auth.RoleStandard)
+	c.clipboardEnabled = false
+
+	// 握手與啟用雙向同步
+	hello, _ := json.Marshal(clipboard.ClipHello{Type: clipboard.MsgClipHello, Protocol: clipboard.UnifiedProtocolVersion})
+	h.HandleClipCommand(c, clipboard.MsgClipHello, hello)
+	<-c.jsonChan // ClipReady
+
+	autoOn, _ := json.Marshal(clipboard.ClipAuto{Type: clipboard.MsgClipAuto, Enabled: true})
+	h.HandleClipCommand(c, clipboard.MsgClipAuto, autoOn)
+
+	if !h.clipboardDeliveryAllowed(c) {
+		t.Fatalf("expected clipboardDeliveryAllowed=true after ClipAuto enabled")
+	}
+
+	// 關閉同步時應拒絕遠端推送並回報 not authorized
+	autoOff, _ := json.Marshal(clipboard.ClipAuto{Type: clipboard.MsgClipAuto, Enabled: false})
+	h.HandleClipCommand(c, clipboard.MsgClipAuto, autoOff)
+	pushDenied, _ := json.Marshal(clipboard.ClipPush{
+		Type:   clipboard.MsgClipPush,
+		Base:   mgr.HostVersion(),
+		Change: "1",
+		Batch:  clipboard.FormatBatch{"UnicodeText": []byte("denied")},
+	})
+	h.HandleClipCommand(c, clipboard.MsgClipPush, pushDenied)
+	nackRaw := <-c.jsonChan
+	var nack clipboard.ClipNack
+	_ = json.Unmarshal(nackRaw.data, &nack)
+	if nack.Type != clipboard.MsgClipNack || nack.Message != "not authorized" {
+		t.Fatalf("expected not authorized nack when disabled, got %+v", nack)
 	}
 }

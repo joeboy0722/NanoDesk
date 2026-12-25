@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"encoding/binary"
 	"fmt"
 	"sync/atomic"
 	"time"
@@ -35,21 +36,45 @@ type HostUI interface{ UpdateClientStats(int, string) }
 type Devices struct {
 	// CaptureFactory returns an initialized replacement, preserving a custom
 	// desktop/service transport during display and secure-desktop recovery.
-	CaptureFactory func() (capture.Capturer, error)
-	Capture        capture.Capturer
-	Encoder        *encoder.H264Encoder
-	Input          remoteInput
+	CaptureFactory       func() (capture.Capturer, error)
+	Capture              capture.Capturer
+	Encoder              *encoder.H264Encoder
+	Input                remoteInput
+	ExternalEncodedVideo bool
+	OnKeyframeRequest    func()
+	Monitors             []capture.Monitor
+	ClipboardManager     *clipboard.PlatformManager
 }
 
 func NewWithDevices(mgr *auth.AuthManager, ui HostUI, d Devices) (*StreamHub, error) {
-	if mgr == nil || d.Capture == nil || d.Input == nil {
+	if mgr == nil || d.Input == nil || (!d.ExternalEncodedVideo && d.Capture == nil) {
 		return nil, fmt.Errorf("missing desktop devices")
 	}
-	monitors := d.Capture.GetMonitors()
+	var monitors []capture.Monitor
+	if d.Capture != nil {
+		monitors = d.Capture.GetMonitors()
+	} else if len(d.Monitors) > 0 {
+		monitors = d.Monitors
+	} else {
+		monitors = []capture.Monitor{{Index: 0, Device: "external", IsPrimary: true}}
+	}
 	if len(monitors) == 0 {
 		return nil, fmt.Errorf("no desktop monitors")
 	}
-	h := &StreamHub{done: make(chan struct{}), authMgr: mgr, hostGUI: ui, clients: map[*Client]bool{}, capEngine: d.Capture, inputCtrl: d.Input, monitors: monitors, currentMonitor: primaryMonitor(monitors), requestKeyNext: true}
+	h := &StreamHub{
+		done:                 make(chan struct{}),
+		authMgr:              mgr,
+		hostGUI:              ui,
+		clients:              map[*Client]bool{},
+		capEngine:            d.Capture,
+		inputCtrl:            d.Input,
+		monitors:             monitors,
+		currentMonitor:       primaryMonitor(monitors),
+		requestKeyNext:       true,
+		externalEncodedVideo: d.ExternalEncodedVideo,
+		onKeyframeRequest:    d.OnKeyframeRequest,
+		clipMgr:              d.ClipboardManager,
+	}
 	h.captureFactory = d.CaptureFactory
 	if d.Encoder != nil {
 		h.encoder = d.Encoder
@@ -68,15 +93,45 @@ func NewHost(mgr *auth.AuthManager, ui HostUI) (*StreamHub, error) {
 
 func (h *StreamHub) Start() {
 	h.startOnce.Do(func() {
-		go h.startStreamingLoop()
-		go h.watchNativeClipboard()
+		if !h.externalEncodedVideo {
+			go h.startStreamingLoop()
+		}
+		h.clipManager().Start(100 * time.Millisecond)
 		go h.watchCursorShape()
-		h.stopWatcher = clipboard.StartWatcher(300*time.Millisecond, h.broadcastClipboard, h.broadcastClipboardImage, func() bool {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			return h.currentController != nil && h.clipboardAllowedLocked(h.currentController)
-		})
 	})
+}
+
+// PushEncodedFrame 注入外部硬體編碼之 H.264 Annex-B NAL 單元（例如 Android MediaCodec），
+// 直接封裝為 NanoDesk 視訊封包並廣播至已授權客戶端，避免原始像素 CPU 拷貝。
+func (h *StreamHub) PushEncodedFrame(nalu []byte, isKey bool, timestampMs uint32) error {
+	select {
+	case <-h.done:
+		return fmt.Errorf("stream hub closed")
+	default:
+	}
+	if h.takeKeyframeRequest(time.Now()) && h.onKeyframeRequest != nil {
+		h.onKeyframeRequest()
+	}
+	if len(nalu) == 0 {
+		return nil
+	}
+	packet := make([]byte, 5+len(nalu))
+	if isKey {
+		packet[0] = 1
+	} else {
+		packet[0] = 0
+	}
+	binary.BigEndian.PutUint32(packet[1:5], timestampMs)
+	copy(packet[5:], nalu)
+
+	h.mu.Lock()
+	rate := h.videoBitrateKbps
+	h.mu.Unlock()
+	if rate <= 0 {
+		rate = 4000
+	}
+	h.broadcast(packet, nil, rate)
+	return nil
 }
 
 func (h *StreamHub) Attach(t Transport, identity string) (*Client, error) {

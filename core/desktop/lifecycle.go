@@ -10,8 +10,8 @@ func (h *StreamHub) Close() {
 		if h.done != nil {
 			close(h.done)
 		}
-		if h.stopWatcher != nil {
-			h.stopWatcher()
+		if h.clipMgr != nil {
+			h.clipMgr.Stop()
 		}
 	})
 	h.kickAllClients()

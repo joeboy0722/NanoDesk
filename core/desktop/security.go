@@ -12,6 +12,9 @@ import (
 func (c *Client) close() {
 	c.closeOnce.Do(func() {
 		close(c.done)
+		if c.clipCoord != nil {
+			c.clipCoord.Close()
+		}
 		if c.conn != nil {
 			c.conn.Close()
 		}
@@ -113,16 +116,6 @@ func (h *StreamHub) isController(c *Client) bool {
 	return h.currentController == c && time.Now().Before(h.controllerExpiry) && h.validLocked(c)
 }
 
-func (h *StreamHub) clipboardAllowedLocked(c *Client) bool {
-	return h.validLocked(c) && c.role >= auth.RoleStandard && c.clipboardEnabled && h.currentController == c && time.Now().Before(h.controllerExpiry) && !input.GetMasterOverride().IsOverridden()
-}
-
-func (h *StreamHub) clipboardAllowed(c *Client) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.clipboardAllowedLocked(c)
-}
-
 func (h *StreamHub) expireControl() {
 	h.inputMu.Lock()
 	h.mu.Lock()
@@ -174,6 +167,9 @@ func (h *StreamHub) recoverCapture() {
 		return
 	default:
 	}
+	if h.externalEncodedVideo {
+		return
+	}
 	if time.Since(h.lastRecovery) < 2*time.Second {
 		return
 	}
@@ -187,14 +183,10 @@ func (h *StreamHub) recoverCapture() {
 			return
 		}
 	} else {
-		next = capture.NewDXGICapturer()
-		if err := next.Init(); err != nil {
-			next.Close()
-			next = capture.NewGDICapturer()
-			if err = next.Init(); err != nil {
-				next.Close()
-				return
-			}
+		var err error
+		next, err = newDefaultCapturer()
+		if err != nil || next == nil {
+			return
 		}
 	}
 	monitors := next.GetMonitors()

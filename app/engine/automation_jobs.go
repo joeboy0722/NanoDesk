@@ -30,14 +30,7 @@ func (p *Peer) humanJobs(r AutomationReply) (any, error) {
 	if r.Action == "human_jobs" {
 		var out []WorkItem
 		if role == auth.RoleAdmin {
-			s := p.engine.shellManager()
-			s.mu.Lock()
-			if w := s.owners[p.automationOwner]; w != nil {
-				for _, j := range w.jobs {
-					out = append(out, WorkItem{j.ID, "shell", j.State, "PowerShell " + j.Error})
-				}
-			}
-			s.mu.Unlock()
+			out = append(out, p.engine.shellManager().listJobs(p.automationOwner)...)
 		}
 		t, err := p.engine.transferManager()
 		if err != nil {
@@ -68,16 +61,9 @@ func (p *Peer) humanJobs(r AutomationReply) (any, error) {
 		case "cancel":
 			return s.cancel(p.automationOwner, args.ID)
 		case "remove":
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			w := s.owners[p.automationOwner]
-			if w == nil || w.jobs[args.ID] == nil {
-				return nil, fmt.Errorf("JOB_NOT_FOUND")
+			if err := s.removeJob(p.automationOwner, args.ID); err != nil {
+				return nil, err
 			}
-			if w.current == w.jobs[args.ID] {
-				return nil, fmt.Errorf("JOB_RUNNING")
-			}
-			delete(w.jobs, args.ID)
 			return map[string]bool{"removed": true}, nil
 		}
 	}

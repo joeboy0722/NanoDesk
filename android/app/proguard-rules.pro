@@ -1,0 +1,2 @@
+-keep class com.nanodesk.android.NanoDeskCore { *; }
+-keep class com.nanodesk.android.NanoDeskCore$* { *; }

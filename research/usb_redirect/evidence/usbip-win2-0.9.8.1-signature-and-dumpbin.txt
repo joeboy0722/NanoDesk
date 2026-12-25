@@ -1,0 +1,914 @@
+﻿=== SIGNTOOL VERIFY /kp /v ===
+--- usbip2_ude.sys ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_ude.sys
+
+
+Signature Index: 0 (Primary Signature)
+Hash of file (sha1): D438BCAAE3551B8527B41460724B501F6A6332E4
+
+Signing Certificate Chain:
+    Issued to: WDKTestCert vadim,134005124067433767
+
+    Issued by: WDKTestCert vadim,134005124067433767
+
+    Expires:   Fri Aug 24 08:00:00 2035
+
+    SHA1 hash: F2CE68777B7F5C5CAA282AE16F75755553C8F8FD
+
+
+File is not timestamped.
+
+
+Number of files successfully Verified: 0
+
+Number of warnings: 0
+
+Number of errors: 1
+
+signtool.exe : SignTool Error: A certificate chain processed, but terminated in a root
+At line:14 char:12
++   $out += (& $signtool verify /kp /v "$emu\$f" 2>&1)
++            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (SignTool Error:...nated in a root:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+	certificate which is not trusted by the trust provider.
+--- usbip2_filter.sys ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_filter.sys
+
+
+Signature Index: 0 (Primary Signature)
+Hash of file (sha1): 6456823ED926FB4C0CA5D8E2E412A4C4C15C83AD
+
+Signing Certificate Chain:
+    Issued to: WDKTestCert vadim,134005124067433767
+
+    Issued by: WDKTestCert vadim,134005124067433767
+
+    Expires:   Fri Aug 24 08:00:00 2035
+
+    SHA1 hash: F2CE68777B7F5C5CAA282AE16F75755553C8F8FD
+
+
+File is not timestamped.
+
+
+Number of files successfully Verified: 0
+
+Number of warnings: 0
+
+Number of errors: 1
+
+signtool.exe : SignTool Error: A certificate chain processed, but terminated in a root
+At line:14 char:12
++   $out += (& $signtool verify /kp /v "$emu\$f" 2>&1)
++            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (SignTool Error:...nated in a root:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+	certificate which is not trusted by the trust provider.
+--- usbip2_ude.cat ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_ude.cat
+
+
+Signature Index: 0 (Primary Signature)
+Hash of file (sha256): 156372B54FCD49C6B4399D3D88BB2161FA8FB932EE7C4100C386727479DDC886
+
+Signing Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2012
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Mon Apr 19 07:58:38 2027
+
+        SHA1 hash: 77A10EBF07542725218CD83A01B521C57BC67F73
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2012
+
+            Expires:   Wed Nov 11 03:59:40 2026
+
+            SHA1 hash: 32B4E7CE92A59C722B8BDF7AE3E66520CFB9DE21
+
+
+The signature is timestamped: Sat Sep 26 21:09:38 2026
+
+Timestamp Verified by:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Time-Stamp PCA 2010
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 01 02:32:25 2030
+
+        SHA1 hash: 36056A5662DCADECF82CC14C8B80EC5E0BCC59A6
+
+
+            Issued to: Microsoft Time-Stamp Service
+
+            Issued by: Microsoft Time-Stamp PCA 2010
+
+            Expires:   Sat Nov 14 02:48:33 2026
+
+            SHA1 hash: BA83BE04A6DF5F3AB27E2F462C47561E408B793F
+
+
+Cross Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2012
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Mon Apr 19 07:58:38 2027
+
+        SHA1 hash: 77A10EBF07542725218CD83A01B521C57BC67F73
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2012
+
+            Expires:   Wed Nov 11 03:59:40 2026
+
+            SHA1 hash: 32B4E7CE92A59C722B8BDF7AE3E66520CFB9DE21
+
+
+
+Successfully verified: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_ude.cat
+
+
+Number of files successfully Verified: 1
+
+Number of warnings: 0
+
+Number of errors: 0
+
+--- usbip2_filter.cat ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_filter.cat
+
+
+Signature Index: 0 (Primary Signature)
+Hash of file (sha256): 0503173A94D2008BFB229616D2023F92B1658B4CB0682D639AE61792980F8BBC
+
+Signing Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2012
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Mon Apr 19 07:58:38 2027
+
+        SHA1 hash: 77A10EBF07542725218CD83A01B521C57BC67F73
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2012
+
+            Expires:   Wed Nov 11 03:59:40 2026
+
+            SHA1 hash: 32B4E7CE92A59C722B8BDF7AE3E66520CFB9DE21
+
+
+The signature is timestamped: Sat Sep 26 21:09:37 2026
+
+Timestamp Verified by:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Time-Stamp PCA 2010
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 01 02:32:25 2030
+
+        SHA1 hash: 36056A5662DCADECF82CC14C8B80EC5E0BCC59A6
+
+
+            Issued to: Microsoft Time-Stamp Service
+
+            Issued by: Microsoft Time-Stamp PCA 2010
+
+            Expires:   Sat Nov 14 02:48:30 2026
+
+            SHA1 hash: 86857AAF8F4CE0605DE352B54580756747F8CEE0
+
+
+Cross Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2012
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Mon Apr 19 07:58:38 2027
+
+        SHA1 hash: 77A10EBF07542725218CD83A01B521C57BC67F73
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2012
+
+            Expires:   Wed Nov 11 03:59:40 2026
+
+            SHA1 hash: 32B4E7CE92A59C722B8BDF7AE3E66520CFB9DE21
+
+
+
+Successfully verified: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_filter.cat
+
+
+Number of files successfully Verified: 1
+
+Number of warnings: 0
+
+Number of errors: 0
+
+=== SIGNTOOL VERIFY /kp /v /c (CAT -> SYS/INF) ===
+--- usbip2_ude.sys via usbip2_ude.cat ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_ude.sys
+
+File is signed in catalog: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_ude.cat
+
+Hash of file (sha1): D438BCAAE3551B8527B41460724B501F6A6332E4
+
+Signing Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2012
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Mon Apr 19 07:58:38 2027
+
+        SHA1 hash: 77A10EBF07542725218CD83A01B521C57BC67F73
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2012
+
+            Expires:   Wed Nov 11 03:59:40 2026
+
+            SHA1 hash: 32B4E7CE92A59C722B8BDF7AE3E66520CFB9DE21
+
+
+The signature is timestamped: Sat Sep 26 21:09:38 2026
+
+Timestamp Verified by:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Time-Stamp PCA 2010
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 01 02:32:25 2030
+
+        SHA1 hash: 36056A5662DCADECF82CC14C8B80EC5E0BCC59A6
+
+
+            Issued to: Microsoft Time-Stamp Service
+
+            Issued by: Microsoft Time-Stamp PCA 2010
+
+            Expires:   Sat Nov 14 02:48:33 2026
+
+            SHA1 hash: BA83BE04A6DF5F3AB27E2F462C47561E408B793F
+
+
+Cross Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2012
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Mon Apr 19 07:58:38 2027
+
+        SHA1 hash: 77A10EBF07542725218CD83A01B521C57BC67F73
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2012
+
+            Expires:   Wed Nov 11 03:59:40 2026
+
+            SHA1 hash: 32B4E7CE92A59C722B8BDF7AE3E66520CFB9DE21
+
+
+Successfully verified: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_ude.sys
+
+
+Number of files successfully Verified: 1
+
+Number of warnings: 0
+
+Number of errors: 0
+
+--- usbip2_ude.inf via usbip2_ude.cat ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_ude.inf
+
+File is signed in catalog: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_ude.cat
+
+Hash of file (sha1): B7253315E8A28EBDFE677CD8C2918083AA3BAEE2
+
+Signing Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2012
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Mon Apr 19 07:58:38 2027
+
+        SHA1 hash: 77A10EBF07542725218CD83A01B521C57BC67F73
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2012
+
+            Expires:   Wed Nov 11 03:59:40 2026
+
+            SHA1 hash: 32B4E7CE92A59C722B8BDF7AE3E66520CFB9DE21
+
+
+The signature is timestamped: Sat Sep 26 21:09:38 2026
+
+Timestamp Verified by:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Time-Stamp PCA 2010
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 01 02:32:25 2030
+
+        SHA1 hash: 36056A5662DCADECF82CC14C8B80EC5E0BCC59A6
+
+
+            Issued to: Microsoft Time-Stamp Service
+
+            Issued by: Microsoft Time-Stamp PCA 2010
+
+            Expires:   Sat Nov 14 02:48:33 2026
+
+            SHA1 hash: BA83BE04A6DF5F3AB27E2F462C47561E408B793F
+
+
+Cross Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2012
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Mon Apr 19 07:58:38 2027
+
+        SHA1 hash: 77A10EBF07542725218CD83A01B521C57BC67F73
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2012
+
+            Expires:   Wed Nov 11 03:59:40 2026
+
+            SHA1 hash: 32B4E7CE92A59C722B8BDF7AE3E66520CFB9DE21
+
+
+Successfully verified: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_ude.inf
+
+
+Number of files successfully Verified: 1
+
+Number of warnings: 0
+
+Number of errors: 0
+
+--- usbip2_filter.sys via usbip2_filter.cat ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_filter.sys
+
+File is signed in catalog: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_filter.cat
+
+Hash of file (sha1): 6456823ED926FB4C0CA5D8E2E412A4C4C15C83AD
+
+Signing Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2012
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Mon Apr 19 07:58:38 2027
+
+        SHA1 hash: 77A10EBF07542725218CD83A01B521C57BC67F73
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2012
+
+            Expires:   Wed Nov 11 03:59:40 2026
+
+            SHA1 hash: 32B4E7CE92A59C722B8BDF7AE3E66520CFB9DE21
+
+
+The signature is timestamped: Sat Sep 26 21:09:37 2026
+
+Timestamp Verified by:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Time-Stamp PCA 2010
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 01 02:32:25 2030
+
+        SHA1 hash: 36056A5662DCADECF82CC14C8B80EC5E0BCC59A6
+
+
+            Issued to: Microsoft Time-Stamp Service
+
+            Issued by: Microsoft Time-Stamp PCA 2010
+
+            Expires:   Sat Nov 14 02:48:30 2026
+
+            SHA1 hash: 86857AAF8F4CE0605DE352B54580756747F8CEE0
+
+
+Cross Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2012
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Mon Apr 19 07:58:38 2027
+
+        SHA1 hash: 77A10EBF07542725218CD83A01B521C57BC67F73
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2012
+
+            Expires:   Wed Nov 11 03:59:40 2026
+
+            SHA1 hash: 32B4E7CE92A59C722B8BDF7AE3E66520CFB9DE21
+
+
+Successfully verified: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_filter.sys
+
+
+Number of files successfully Verified: 1
+
+Number of warnings: 0
+
+Number of errors: 0
+
+--- usbip2_filter.inf via usbip2_filter.cat ---
+
+
+Verifying: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_filter.inf
+
+File is signed in catalog: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_filter.cat
+
+Hash of file (sha1): 4237879CF2D5C363233D32BD88808BE5BFDFBF95
+
+Signing Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2012
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Mon Apr 19 07:58:38 2027
+
+        SHA1 hash: 77A10EBF07542725218CD83A01B521C57BC67F73
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2012
+
+            Expires:   Wed Nov 11 03:59:40 2026
+
+            SHA1 hash: 32B4E7CE92A59C722B8BDF7AE3E66520CFB9DE21
+
+
+The signature is timestamped: Sat Sep 26 21:09:37 2026
+
+Timestamp Verified by:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Time-Stamp PCA 2010
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Tue Oct 01 02:32:25 2030
+
+        SHA1 hash: 36056A5662DCADECF82CC14C8B80EC5E0BCC59A6
+
+
+            Issued to: Microsoft Time-Stamp Service
+
+            Issued by: Microsoft Time-Stamp PCA 2010
+
+            Expires:   Sat Nov 14 02:48:30 2026
+
+            SHA1 hash: 86857AAF8F4CE0605DE352B54580756747F8CEE0
+
+
+Cross Certificate Chain:
+    Issued to: Microsoft Root Certificate Authority 2010
+
+    Issued by: Microsoft Root Certificate Authority 2010
+
+    Expires:   Sun Jun 24 06:04:01 2035
+
+    SHA1 hash: 3B1EFD3A66EA28B16697394703A72CA340A05BD5
+
+
+        Issued to: Microsoft Windows Third Party Component CA 2012
+
+        Issued by: Microsoft Root Certificate Authority 2010
+
+        Expires:   Mon Apr 19 07:58:38 2027
+
+        SHA1 hash: 77A10EBF07542725218CD83A01B521C57BC67F73
+
+
+            Issued to: Microsoft Windows Hardware Compatibility Publisher
+
+            Issued by: Microsoft Windows Third Party Component CA 2012
+
+            Expires:   Wed Nov 11 03:59:40 2026
+
+            SHA1 hash: 32B4E7CE92A59C722B8BDF7AE3E66520CFB9DE21
+
+
+Successfully verified: d:\KVM\research\usb_redirect\drivers\emulation\usbip2_filter.inf
+
+
+Number of files successfully Verified: 1
+
+Number of warnings: 0
+
+Number of errors: 0
+
+=== DUMPBIN /IMPORTS ===
+--- usbip2_ude.sys IMPORTS ---
+Microsoft (R) COFF/PE Dumper Version 14.44.35225.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file d:\KVM\research\usb_redirect\drivers\emulation\usbip2_ude.sys
+
+File Type: EXECUTABLE IMAGE
+
+  Section contains the following imports:
+
+    ntoskrnl.exe
+             140015080 Import Address Table
+             1400261D0 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                         10C ExInitializeLookasideListEx
+                          DC ExDeleteLookasideListEx
+                         313 IoAllocateIrp
+                         375 IoFreeIrp
+                         419 IoReuseIrp
+                         626 MmMapLockedPagesSpecifyCache
+                         199 ExpInterlockedPopEntrySList
+                         77F PsCreateSystemThread
+                         6F2 ObReferenceObjectByHandle
+                         B73 ZwClose
+                         83B PsThreadType
+                         19A ExpInterlockedPushEntrySList
+                         89C RtlCopyUnicodeString
+                          70 DbgPrintEx
+                         12B ExQueryDepthSList
+                         46E IoWMIRegistrationControl
+                         933 RtlGetVersion
+                         5B7 KeWaitForSingleObject
+                         60E MmGetSystemRoutineAddress
+                         A3F RtlUnicodeToUTF8N
+                         945 RtlInitUnicodeString
+                         883 RtlCompareMemory
+                         112 ExInitializeRundownProtection
+                          B3 ExAcquireRundownProtection
+                         156 ExReleaseRundownProtection
+                         18C ExWaitForRundownProtectionRelease
+                         9F8 RtlRunOnceInitialize
+                         9F7 RtlRunOnceExecuteOnce
+                         CCB _vsnprintf
+                         63A MmProbeAndLockPages
+                         651 MmUnlockPages
+                         5EE MmBuildMdlForNonPagedPool
+                         654 MmUnmapLockedPages
+                         315 IoAllocateMdl
+                         322 IoBuildPartialMdl
+                         378 IoFreeMdl
+                         C5B __C_specific_handler
+                         704 ObfReferenceObject
+                         702 ObfDereferenceObject
+                         6DE ObDereferenceObjectDeferDelete
+                         4F5 KeInitializeEvent
+                         4B6 KeClearEvent
+                         585 KeSetEvent
+                         305 InitializeSListHead
+                         CCD _vsnwprintf
+                         934 RtlHashUnicodeString
+                         A37 RtlUnicodeStringToInteger
+                         19B FirstEntrySList
+                         198 ExpInterlockedFlushSList
+                         D04 strlen
+                          F7 ExFreePoolWithTag
+                         A31 RtlUTF8ToUnicodeN
+                          C9 ExAllocatePoolWithTag
+
+    WppRecorder.sys
+             140015058 Import Address Table
+             1400261A8 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                           3 WppAutoLogStop
+                           2 WppAutoLogStart
+                           4 WppAutoLogTrace
+                          10 imp_WppRecorderReplay
+
+    WDFLDR.SYS
+             140015028 Import Address Table
+             140026178 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                           7 WdfVersionBindClass
+                           8 WdfVersionUnbind
+                           3 WdfLdrQueryInterface
+                           6 WdfVersionBind
+                           9 WdfVersionUnbindClass
+
+    NETIO.SYS
+             140015000 Import Address Table
+             140026150 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                         244 WskCaptureProviderNPI
+                         247 WskRegister
+                         245 WskDeregister
+                         248 WskReleaseProviderNPI
+
+  Summary
+
+        1000 .data
+        2000 .pdata
+        3000 .rdata
+        1000 .reloc
+       13000 .text
+        1000 INIT
+        B000 PAGE
+        1000 fothk
+--- usbip2_filter.sys IMPORTS ---
+Microsoft (R) COFF/PE Dumper Version 14.44.35225.0
+Copyright (C) Microsoft Corporation.  All rights reserved.
+
+
+Dump of file d:\KVM\research\usb_redirect\drivers\emulation\usbip2_filter.sys
+
+File Type: EXECUTABLE IMAGE
+
+  Section contains the following imports:
+
+    WppRecorder.sys
+             140009000 Import Address Table
+             14000F098 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                           2 WppAutoLogStart
+                           3 WppAutoLogStop
+                          10 imp_WppRecorderReplay
+                           4 WppAutoLogTrace
+
+    ntoskrnl.exe
+             140009028 Import Address Table
+             14000F0C0 Import Name Table
+                     0 time date stamp
+                     0 Index of first forwarder reference
+
+                         8D3 RtlEqualUnicodeString
+                         4C1 KeDelayExecutionThread
+                          C9 ExAllocatePoolWithTag
+                          F7 ExFreePoolWithTag
+                         31D IoAttachDeviceToDeviceStack
+                         343 IoCreateDevice
+                         35D IoDeleteDevice
+                         360 IoDetachDevice
+                         3BD IoInitializeRemoveLockEx
+                         30A IoAcquireRemoveLockEx
+                         400 IoReleaseRemoveLockEx
+                         704 ObfReferenceObject
+                         702 ObfDereferenceObject
+                         6F0 ObQueryNameString
+                         945 RtlInitUnicodeString
+                         60E MmGetSystemRoutineAddress
+                         933 RtlGetVersion
+                         47B IofCallDriver
+                         46E IoWMIRegistrationControl
+                         313 IoAllocateIrp
+                         375 IoFreeIrp
+                         D04 strlen
+                         47C IofCompleteRequest
+                         3FF IoReleaseRemoveLockAndWaitEx
+                         883 RtlCompareMemory
+                         B73 ZwClose
+                         5B7 KeWaitForSingleObject
+                         4F5 KeInitializeEvent
+                         41D IoSetCompletionRoutineEx
+                         585 KeSetEvent
+                         9DB RtlQueryRegistryValues
+                          70 DbgPrintEx
+                         4E1 KeGetCurrentIrql
+                         614 MmIsDriverVerifying
+                         371 IoForwardIrpSynchronously
+                         CCB _vsnprintf
+
+  Summary
+
+        1000 .data
+        1000 .pdata
+        2000 .rdata
+        1000 .reloc
+        7000 .text
+        1000 INIT
+        2000 PAGE
+        1000 fothk
+=== DUMPBIN /HEADERS ===
+--- usbip2_ude.sys HEADERS ---
+
+            8664 machine (x64)
+        6AB243ED time date stamp Tue Sep 22 17:01:33 2026
+              22 characteristics
+           10.00 subsystem version
+               1 subsystem (Native)
+            4160 DLL characteristics
+
+
+
+--- usbip2_filter.sys HEADERS ---
+
+            8664 machine (x64)
+        6AB243EB time date stamp Tue Sep 22 17:01:31 2026
+              22 characteristics
+           10.00 subsystem version
+               1 subsystem (Native)
+            4160 DLL characteristics
+
+
+

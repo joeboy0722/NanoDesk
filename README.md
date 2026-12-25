@@ -11,7 +11,9 @@
 
 原有 `NanoDesk.exe` 不由新建置覆寫。操作與部署分別見 [Web 說明](web/README.md)、[APP 說明](app/README.md)、[伺服器說明](server/README.md)。
 
-最新預發行為 [v0.16.4](https://github.com/joeboy0722/NanoDesk/releases/tag/v0.16.4)，新增雙 MCP 無人值守模式（於「設定 → AI 與雙 MCP」啟用完全遠端授權後，常駐啟動 Global MCP 與 Session MCP 並支援裝置級 AI 連線授權與人工緊急停止鎖定），並延續 v0.16.x 雙向身分驗證、直連靜態畫質補償、系統音訊串流與游標同步。完整內容與驗證限制見 [發行說明](docs/RELEASE-NOTES-v0.16.4.md)及 [MCP 操作說明](docs/MCP.md)。建議兩端 APP 與伺服器同步更新；使用鎖定畫面服務者也需更新本機服務。
+最新預發行為 [v0.17.0](https://github.com/joeboy0722/NanoDesk/releases/tag/v0.17.0)，新增 **Android 原生 APP（被控端與控制端，minSdk 26、arm64-v8a／x86_64）**、**QR Code／`.ndprofile` 快速連線設定**、**Android 雙 MCP 相容**，並完成 **統一 `clip_*` 剪貼簿架構重構**。**注意：v0.17.0 APP 剪貼簿協議與以往版本不相容，控制端與被控端須同步更新至 v0.17.0；`NanoDesk-Server` 正式碼無協議變更，既有 v0.16.x 伺服器無需強制升級。** 完整內容與驗證限制見 [發行說明](docs/RELEASE-NOTES-v0.17.0.md) 及 [MCP 操作說明](docs/MCP.md)。
+
+Web Client 自 v0.17.0 起降為選用維護項目（保留原始碼與獨立建置能力）。使用鎖定畫面服務者也需更新本機服務。
 
 ## 使用手冊與快速開始
 
@@ -46,13 +48,15 @@ App 與伺服器使用協定版本 2；首次從舊協定升級時須一起更�
 Windows x64、Go 1.25.6、MinGW-w64 GCC／g++／windres，啟用 CGO，系統需有 Media Foundation 與 Direct3D 11。
 
 ```powershell
-.\build.ps1
+.\build.ps1           # 預設建置 NanoDesk-App.exe 與 NanoDesk-Server.exe
+.\build.ps1 -WebOnly  # 選用：單獨建置 NanoDesk-Web.exe
+.\build.ps1 -WithWeb  # 建置全部三個 EXE
 go test -race ./...
 node --check web/assets/app.js
 node --test tests/frontend.test.cjs
 ```
 
-建置產生三個 release EXE，強制檢查 Web 小於 8,000,000 bytes，並產生 `BUILD-SIZES.txt` 體積及 SHA-256 報告。APP 也以 8 MB 為目標，目前完整版本超過此目標；未為達標刪除功能。
+預設建置產生 `NanoDesk-App.exe` 與 `NanoDesk-Server.exe` 並輸出 `BUILD-SIZES.txt` 體積及 SHA-256 報告。Web Client 已降為選用維護項目，保留原始碼與獨立建置能力，不再以 8 MB 體積門檻阻擋主要產物建置。
 
 測試包含真實本機 TLS 登錄、加密直連／中繼／僅 TLS 中繼、合成 H.264 畫面、人工核准與角色限制、假輸入裝置、暫存目錄檔案傳輸及撤權，不會把測試鍵鼠事件注入目前桌面。既有 GDI 真實擷取測試另需可存取的互動桌面。結果與待實機驗收項目見 [驗證紀錄](docs/TESTING.md)。
 

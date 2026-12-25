@@ -20,8 +20,7 @@ func ReadFileDrop() ([]string, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	opened, _, err := procOpenClipboard.Call(0)
-	if opened == 0 {
+	if err := openClipboardWithRetry(0); err != nil {
 		return nil, fmt.Errorf("open clipboard: %w", err)
 	}
 	defer procCloseClipboard.Call()

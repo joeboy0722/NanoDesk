@@ -16,7 +16,14 @@
 #include <vector>
 #include <windows.h>
 #include <windowsx.h>
+#include <imm.h>
 #include <shellapi.h>
+
+static bool imeOpenOnCanvas(HWND h);
+static bool imeComposingOnCanvas(HWND h);
+static bool isImeCompositionVK(DWORD vk, bool composing);
+static bool anyModifierDown();
+static bool hookLCtrl = false, hookRCtrl = false, hookLAlt = false, hookRAlt = false, hookLWin = false, hookRWin = false;
 #include <shlobj.h>
 
 static void adoptSnapshots();
@@ -50,6 +57,10 @@ static HWND mainWindow, tabs, gear, closeTab, idText, statusText, targetEdit, in
 static HWND serverEdit, caEdit, viewEdit, standardEdit, adminEdit, limitEdit, unattendedCheck, clipboardCheck;
 static HWND fullRemoteAuthCheck, autoResumeHeartbeatCheck, globalPortEdit, sessionPortEdit, dualMCPConfigEdit, unlockEmergencyStopBtn;
 static HWND caBrowse, connectionNotice;
+static HWND shareIncludeKeyCheck, exportProfileBtn, importProfileBtn, shareQRBtn, qrWindow = nullptr, qrSummaryLabel = nullptr;
+static std::string qrMatrixData, qrSummaryText;
+static int qrMatrixSize = 0;
+static std::mutex qrMutex;
 static HWND desktopServiceStatus, installDesktopService, removeDesktopService, startupCheck;
 static bool serverLocked = false;
 static bool running = true, settingsOpen = false, dirty = false, loading = false;
@@ -99,6 +110,10 @@ struct Remote {
     bool audioEnabled = false;
     HWND audioButton = nullptr;
     std::string cursorShape = "arrow";
+    ULONGLONG lastImeCommitAt = 0;
+    bool isAndroid = false;
+    bool imeComposing = false;
+    bool downForwarded[256] = {};
     bool mcpActive = false, mcpEnabled = false;
     HWND mcpWindow = nullptr, mcpBorder = nullptr;
     int mcpBorderWidth = 0, mcpBorderHeight = 0;
@@ -847,6 +862,15 @@ static void buildMain(HWND h) {
         SendMessageW(modeCombo, CB_ADDSTRING, 0, (LPARAM)name);
     SendMessageW(modeCombo, CB_SETCURSEL, 0, 0);
     settingsField(modeCombo, 1);
+    shareIncludeKeyCheck = control(settingsPane, L"BUTTON", L"分享設定時包含存取金鑰（Access Key，預設不包含）",
+                                   BS_AUTOCHECKBOX | WS_TABSTOP, 1220, 204, 384, 440, 28);
+    settingsField(shareIncludeKeyCheck, 1);
+    exportProfileBtn = control(settingsPane, L"BUTTON", L"匯出設定檔…", WS_TABSTOP, 1221, 204, 422, 130, 30);
+    settingsField(exportProfileBtn, 1);
+    importProfileBtn = control(settingsPane, L"BUTTON", L"匯入設定檔…", WS_TABSTOP, 1222, 344, 422, 130, 30);
+    settingsField(importProfileBtn, 1);
+    shareQRBtn = control(settingsPane, L"BUTTON", L"分享 QR Code…", WS_TABSTOP, 1223, 484, 422, 130, 30);
+    settingsField(shareQRBtn, 1);
     unattendedCheck =
         control(settingsPane, L"BUTTON", L"啟用無人值守密碼登入", BS_AUTOCHECKBOX | WS_TABSTOP, 1203, 204, 76, 410, 28);
     settingsField(unattendedCheck, 2);
@@ -976,6 +1000,115 @@ static void chooseCAFile() {
     dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
     if (GetOpenFileNameW(&dialog) && SetWindowTextW(caEdit, path))
         dirty = true;
+}
+
+static void chooseProfilePath(bool saveMode) {
+    wchar_t path[2049] = {};
+    if (saveMode)
+        wcscpy_s(path, L"nanodesk-profile.ndprofile");
+    OPENFILENAMEW dialog = {};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = mainWindow;
+    dialog.lpstrFile = path;
+    dialog.nMaxFile = DWORD(std::size(path));
+    dialog.lpstrTitle = saveMode ? L"匯出 NanoDesk 連線設定檔" : L"匯入 NanoDesk 連線設定檔";
+    dialog.lpstrFilter = L"NanoDesk 設定檔 (*.ndprofile;*.json)\0*.ndprofile;*.json\0所有檔案\0*.*\0\0";
+    dialog.lpstrDefExt = L"ndprofile";
+    dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | (saveMode ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+    BOOL ok = saveMode ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog);
+    if (!ok)
+        return;
+    int includeKey = (SendMessageW(shareIncludeKeyCheck, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
+    push(saveMode ? 70 : 71, "", utf8(path), includeKey);
+}
+
+static LRESULT CALLBACK qrWndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(h, &ps);
+        RECT rc;
+        GetClientRect(h, &rc);
+        FillRect(dc, &rc, (HBRUSH)GetStockObject(WHITE_BRUSH));
+        std::string mat;
+        int n = 0;
+        {
+            std::lock_guard<std::mutex> lock(qrMutex);
+            mat = qrMatrixData;
+            n = qrMatrixSize;
+        }
+        if (n > 0 && (int)mat.size() == n * n) {
+            int area = S(280);
+            int cell = std::max(2, area / n);
+            int drawW = cell * n;
+            int ox = (rc.right - drawW) / 2;
+            int oy = S(16);
+            HBRUSH black = (HBRUSH)GetStockObject(BLACK_BRUSH);
+            for (int y = 0; y < n; y++) {
+                for (int x = 0; x < n; x++) {
+                    if (mat[y * n + x] == '1') {
+                        RECT cellRc = {ox + x * cell, oy + y * cell, ox + (x + 1) * cell, oy + (y + 1) * cell};
+                        FillRect(dc, &cellRc, black);
+                    }
+                }
+            }
+        }
+        EndPaint(h, &ps);
+        return 0;
+    }
+    case WM_COMMAND:
+        if (LOWORD(w) == 1)
+            DestroyWindow(h);
+        return 0;
+    case WM_CLOSE:
+        DestroyWindow(h);
+        return 0;
+    case WM_DESTROY:
+        if (qrWindow == h) {
+            qrWindow = nullptr;
+            qrSummaryLabel = nullptr;
+        }
+        return 0;
+    }
+    return DefWindowProcW(h, msg, w, l);
+}
+
+static void showQRWindowOnUI() {
+    static bool registered = false;
+    if (!registered) {
+        WNDCLASSW wc = {};
+        wc.lpfnWndProc = qrWndProc;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.lpszClassName = L"NanoDeskQRWindow";
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
+        RegisterClassW(&wc);
+        registered = true;
+    }
+    std::string sum;
+    {
+        std::lock_guard<std::mutex> lock(qrMutex);
+        sum = qrSummaryText;
+    }
+    if (!qrWindow) {
+        qrWindow = CreateWindowExW(WS_EX_DLGMODALFRAME, L"NanoDeskQRWindow", L"NanoDesk 連線設定 QR Code",
+                                   WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+                                   CW_USEDEFAULT, CW_USEDEFAULT, S(380), S(490),
+                                   mainWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
+        qrSummaryLabel = CreateWindowW(L"STATIC", wide(sum.c_str()).c_str(),
+                                       WS_CHILD | WS_VISIBLE | SS_LEFT,
+                                       S(20), S(312), S(325), S(96), qrWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
+        HFONT fnt = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+        SendMessageW(qrSummaryLabel, WM_SETFONT, (WPARAM)fnt, TRUE);
+        HWND closeBtn = CreateWindowW(L"BUTTON", L"關閉", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
+                                      S(130), S(416), S(100), S(30), qrWindow, (HMENU)1, GetModuleHandleW(nullptr), nullptr);
+        SendMessageW(closeBtn, WM_SETFONT, (WPARAM)fnt, TRUE);
+    } else {
+        SetWindowTextW(qrSummaryLabel, wide(sum.c_str()).c_str());
+        InvalidateRect(qrWindow, nullptr, TRUE);
+        ShowWindow(qrWindow, SW_SHOWNORMAL);
+        SetForegroundWindow(qrWindow);
+    }
 }
 
 static void chooseFiles(Remote *r) {
@@ -1221,12 +1354,83 @@ static LRESULT CALLBACK canvasProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_SYSKEYUP:
         if ((ULONG_PTR)GetMessageExtraInfo()==injectedInputTag) return 0;
         if (r->role>=2 && canvasFocused(r) && w<256 && supportedKeys[w]) {
-            push(23, r->sid, "", int(w), msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN ? 1 : 0,
+            bool isDown = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN);
+            if (r->isAndroid) {
+                if (!isDown && r->downForwarded[w]) {
+                    r->downForwarded[w] = false;
+                    push(23, r->sid, "", int(w), 0, double((l >> 24) & 1), double((l >> 16) & 255));
+                    return 0;
+                }
+                if (imeOpenOnCanvas(h) && isImeCompositionVK(DWORD(w), r->imeComposing || imeComposingOnCanvas(h))) {
+                    return DefWindowProcW(h, msg, w, l);
+                }
+                r->downForwarded[w] = isDown;
+            }
+            push(23, r->sid, "", int(w), isDown ? 1 : 0,
                  double((l >> 24) & 1), double((l >> 16) & 255));
             return 0;
         }
         return DefWindowProcW(h,msg,w,l);
+    case WM_IME_STARTCOMPOSITION:
+        if (r->isAndroid && r->role >= 2 && canvasFocused(r)) {
+            r->imeComposing = true;
+        }
+        return DefWindowProcW(h, msg, w, l);
+    case WM_IME_ENDCOMPOSITION:
+        if (r->isAndroid) {
+            r->imeComposing = false;
+        }
+        return DefWindowProcW(h, msg, w, l);
+    case WM_IME_COMPOSITION:
+        if (r->isAndroid && r->role >= 2 && canvasFocused(r)) {
+            if (l & GCS_RESULTSTR) {
+                HIMC imc = ImmGetContext(h);
+                if (imc) {
+                    LONG bytes = ImmGetCompositionStringW(imc, GCS_RESULTSTR, nullptr, 0);
+                    if (bytes > 0) {
+                        std::wstring ws(size_t(bytes) / sizeof(wchar_t), L'\0');
+                        LONG read = ImmGetCompositionStringW(imc, GCS_RESULTSTR, &ws[0], DWORD(bytes));
+                        if (read > 0) {
+                            ws.resize(size_t(read) / sizeof(wchar_t));
+                            command(r, "{\"type\":\"type_text\",\"text\":" + escape(ws) + "}");
+                            r->lastImeCommitAt = GetTickCount64();
+                        }
+                    }
+                    if (ImmGetCompositionStringW(imc, GCS_COMPSTR, nullptr, 0) <= 0) {
+                        r->imeComposing = false;
+                    }
+                    ImmReleaseContext(h, imc);
+                }
+                return 0;
+            }
+            if (l & GCS_COMPSTR) {
+                r->imeComposing = imeComposingOnCanvas(h);
+            }
+        }
+        return DefWindowProcW(h, msg, w, l);
+    case WM_CHAR:
+        if ((ULONG_PTR)GetMessageExtraInfo()==injectedInputTag) return 0;
+        if (r->role >= 2 && canvasFocused(r)) {
+            if (r->isAndroid && anyModifierDown()) {
+                return 0;
+            }
+            if (w != 0x7F) {
+                if (r->isAndroid && GetTickCount64() - r->lastImeCommitAt < 80) {
+                    return 0;
+                }
+                if (w >= 0x80 || (r->isAndroid && imeOpenOnCanvas(h) && w >= 32)) {
+                    wchar_t ch = wchar_t(w);
+                    std::wstring ws(1, ch);
+                    command(r, "{\"type\":\"type_text\",\"text\":" + escape(ws) + "}");
+                    return 0;
+                }
+            }
+        }
+        return DefWindowProcW(h, msg, w, l);
     case WM_KILLFOCUS:
+        r->imeComposing = false;
+        memset(r->downForwarded, 0, sizeof(r->downForwarded));
+        hookLCtrl = hookRCtrl = hookLAlt = hookRAlt = hookLWin = hookRWin = false;
         if (GetCapture() == h)
             ReleaseCapture();
         syncInput();
@@ -2069,6 +2273,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
  if(msg==WM_APP+90){adoptSnapshots();return 0;}
+ if(msg==WM_APP+101){showQRWindowOnUI();return 0;}
     if (LRESULT themed = themeMessage(h, msg, w, l))
         return themed;
     switch (msg) {
@@ -2144,6 +2349,14 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         else if (id==1303 && HIWORD(w)==BN_CLICKED) push(48,"","",SendMessageW(startupCheck,BM_GETCHECK,0,0)==BST_CHECKED);
         else if (id == 1210 && HIWORD(w) == BN_CLICKED && !serverLocked)
             chooseCAFile();
+        else if (id == 1221 && HIWORD(w) == BN_CLICKED)
+            chooseProfilePath(true);
+        else if (id == 1222 && HIWORD(w) == BN_CLICKED && !serverLocked)
+            chooseProfilePath(false);
+        else if (id == 1223 && HIWORD(w) == BN_CLICKED) {
+            int includeKey = (SendMessageW(shareIncludeKeyCheck, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0;
+            push(72, "", "", includeKey);
+        }
         else if (id == 1214 && HIWORD(w) == BN_CLICKED)
             push(58);
         else if (((id >= 1201 && id <= 1209) || (id >= 1211 && id <= 1213) || id == 1216) && !loading &&
@@ -2169,6 +2382,54 @@ static LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, msg, w, l);
 }
 
+static bool imeOpenOnCanvas(HWND h) {
+    if (!h) return false;
+    HIMC imc = ImmGetContext(h);
+    if (!imc) return false;
+    BOOL open = ImmGetOpenStatus(imc);
+    DWORD conv = 0, sent = 0;
+    BOOL hasConv = ImmGetConversionStatus(imc, &conv, &sent);
+    ImmReleaseContext(h, imc);
+    if (!open) return false;
+    return !hasConv || (conv & IME_CMODE_NATIVE) != 0;
+}
+
+static bool imeComposingOnCanvas(HWND h) {
+    if (!h) return false;
+    HIMC imc = ImmGetContext(h);
+    if (!imc) return false;
+    LONG bytes = ImmGetCompositionStringW(imc, GCS_COMPSTR, nullptr, 0);
+    ImmReleaseContext(h, imc);
+    return bytes > 0;
+}
+
+static bool anyModifierDown() {
+    if (hookLCtrl || hookRCtrl || hookLAlt || hookRAlt || hookLWin || hookRWin) {
+        return true;
+    }
+    return (GetAsyncKeyState(VK_CONTROL) & 0x8000) || (GetAsyncKeyState(VK_MENU) & 0x8000) ||
+           (GetAsyncKeyState(VK_LWIN) & 0x8000) || (GetAsyncKeyState(VK_RWIN) & 0x8000);
+}
+
+static bool isImeCompositionVK(DWORD vk, bool composing) {
+    if (anyModifierDown()) {
+        return false;
+    }
+    if (vk == VK_PROCESSKEY) return true;
+    if (vk >= '0' && vk <= '9') return true;
+    if (vk >= 'A' && vk <= 'Z') return true;
+    if (vk == VK_OEM_1 || vk == VK_OEM_MINUS || vk == VK_OEM_COMMA || vk == VK_OEM_PERIOD ||
+        vk == VK_OEM_2 || (vk >= VK_OEM_4 && vk <= VK_OEM_7)) {
+        return true;
+    }
+    if (composing) {
+        if (vk == VK_SPACE || vk == VK_RETURN || vk == VK_BACK || vk == VK_ESCAPE) return true;
+        if (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN) return true;
+        if (vk == VK_PRIOR || vk == VK_NEXT || vk == VK_HOME || vk == VK_END) return true;
+    }
+    return false;
+}
+
 static LRESULT CALLBACK keyboardProc(int code, WPARAM w, LPARAM l) {
     if (code == HC_ACTION) {
         auto *k = (KBDLLHOOKSTRUCT *)l;
@@ -2185,6 +2446,20 @@ static LRESULT CALLBACK keyboardProc(int code, WPARAM w, LPARAM l) {
             }
         }
         if (!injectedInputTag || k->dwExtraInfo!=injectedInputTag) {
+            bool modDown = (w == WM_KEYDOWN || w == WM_SYSKEYDOWN);
+            bool modUp = (w == WM_KEYUP || w == WM_SYSKEYUP);
+            if (modDown || modUp) {
+                switch (k->vkCode) {
+                case VK_LCONTROL: hookLCtrl = modDown; break;
+                case VK_RCONTROL: hookRCtrl = modDown; break;
+                case VK_CONTROL:  if (k->flags & LLKHF_EXTENDED) hookRCtrl = modDown; else hookLCtrl = modDown; break;
+                case VK_LMENU:    hookLAlt = modDown; break;
+                case VK_RMENU:    hookRAlt = modDown; break;
+                case VK_MENU:     if (k->flags & LLKHF_EXTENDED) hookRAlt = modDown; else hookLAlt = modDown; break;
+                case VK_LWIN:     hookLWin = modDown; break;
+                case VK_RWIN:     hookRWin = modDown; break;
+                }
+            }
             HWND focus = GetFocus();
             Remote *target = nullptr;
             for (auto &item : remotes) {
@@ -2198,10 +2473,27 @@ static LRESULT CALLBACK keyboardProc(int code, WPARAM w, LPARAM l) {
                 DWORD vk = k->vkCode;
                 if(vk>=256 || !supportedKeys[vk])
                     return CallNextHookEx(keyboardHook, code, w, l);
+                bool isDown = (w == WM_KEYDOWN || w == WM_SYSKEYDOWN);
+                bool isUp = (w == WM_KEYUP || w == WM_SYSKEYUP);
+                if (target->isAndroid) {
+                    if (isUp && target->downForwarded[vk]) {
+                        target->downForwarded[vk] = false;
+                        push(23, target->sid, "", int(vk), 0,
+                             (k->flags & LLKHF_EXTENDED) ? 1 : 0, int(k->scanCode));
+                        return 1;
+                    }
+                    if (imeOpenOnCanvas(target->canvas) &&
+                        isImeCompositionVK(vk, target->imeComposing || imeComposingOnCanvas(target->canvas))) {
+                        return CallNextHookEx(keyboardHook, code, w, l);
+                    }
+                    if (isDown || isUp) {
+                        target->downForwarded[vk] = isDown;
+                    }
+                }
                 // Forward physical keys before the local IME can consume Shift
                 // or composition keys. Swallow them to avoid duplicate WM_KEY events.
-                if (w == WM_KEYDOWN || w == WM_KEYUP || w == WM_SYSKEYDOWN || w == WM_SYSKEYUP) {
-                    push(23, target->sid, "", int(vk), (w == WM_KEYDOWN || w == WM_SYSKEYDOWN) ? 1 : 0,
+                if (isDown || isUp) {
+                    push(23, target->sid, "", int(vk), isDown ? 1 : 0,
                          (k->flags & LLKHF_EXTENDED) ? 1 : 0, int(k->scanCode));
                     return 1;
                 }
@@ -2377,6 +2669,7 @@ extern "C" void ND_Settings(const char *server, const char *ca, int unattended, 
     EnableWindow(serverEdit, !serverLocked);
     EnableWindow(caEdit, !serverLocked);
     EnableWindow(caBrowse, !serverLocked);
+    EnableWindow(importProfileBtn, !serverLocked);
     SetWindowTextW(connectionNotice, serverLocked ? L"伺服器網址與 CA 已內建並鎖定。" : L"更換伺服器會中斷目前連線。");
     SendMessageW(modeCombo, CB_SETCURSEL, tlsOnly ? 2 : relay ? 1 : 0, 0);
     SetWindowTextW(serverEdit, wide(server).c_str());
@@ -2564,6 +2857,13 @@ extern "C" void ND_Monitor(const char *sid, int index, int number, int w, int h,
     }
     layout(r);
 }
+extern "C" void ND_RemoteOS(const char *sid, const char *osName) {
+    Remote *r = find(sid);
+    if (!r)
+        return;
+    r->isAndroid = (osName && strcmp(osName, "android") == 0);
+}
+
 extern "C" void ND_Control(const char *sid, int controller, int local) {
     Remote *r = find(sid);
     if (!r || !r->hwnd)
@@ -2787,4 +3087,19 @@ extern "C" void ND_TestVideoWindow(const char* sid,int mode){
  if(mode==1)ShowWindow(r->hwnd,SW_MINIMIZE);
  else if(mode==2)ShowWindow(r->hwnd,SW_RESTORE);
  else SetWindowPos(r->hwnd,nullptr,0,0,960,640,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+}
+extern "C" void ND_ShowQR(const char *matrix, int size, const char *summary) {
+    {
+        std::lock_guard<std::mutex> lock(qrMutex);
+        qrMatrixData = matrix ? matrix : "";
+        qrMatrixSize = size;
+        qrSummaryText = summary ? summary : "";
+    }
+    if (mainWindow)
+        PostMessageW(mainWindow, WM_APP + 101, 0, 0);
+}
+extern "C" int ND_Confirm(const char *title, const char *message) {
+    return MessageBoxW(mainWindow, wide(message ? message : "").c_str(),
+                       wide(title ? title : "NanoDesk").c_str(),
+                       MB_YESNO | MB_ICONQUESTION) == IDYES ? 1 : 0;
 }

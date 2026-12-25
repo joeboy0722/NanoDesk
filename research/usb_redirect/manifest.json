@@ -1,0 +1,112 @@
+{
+  "project": "NanoDesk USB Redirect",
+  "phase": "P0",
+  "audit_date": "2026-12-24",
+  "status": {
+    "source_provenance": "PASS",
+    "static_digital_signature": "PASS",
+    "hvci_runtime_compatibility": "UNVERIFIED",
+    "license_audit": "CONDITIONAL",
+    "msvc_x64_abi_reference": "PASS",
+    "static_dependency": "PASS",
+    "standalone_runtime_e2e": "UNVERIFIED",
+    "go_implementation_feasibility": "CONDITIONAL"
+  },
+  "capture_drivers": {
+    "vendor": "Oracle Corporation",
+    "product": "VirtualBox Base Package",
+    "version": "7.2.24",
+    "revision": "r175303",
+    "license": "CDDL-1.0 (from GPL-3.0-only OR CDDL-1.0)",
+    "source_url": "https://download.virtualbox.org/virtualbox/7.2.24/VirtualBox-7.2.24-175303-Win.exe",
+    "source_sha256": "689CE8E01977EBBC083FF2B7BA330F827D96E4A2D571738EF7882EDF2A454BB5",
+    "source_code_url": "https://download.virtualbox.org/virtualbox/7.2.24/VirtualBox-7.2.24.tar.bz2",
+    "source_code_sha256": "5EDAF2571F419052470D2884EC38896867300B6314B2ACF752591854C07C82D8",
+    "files": [
+      {
+        "name": "VBoxUSB.sys",
+        "size": 188968,
+        "sha256": "015F76C5D2BD48012A41983F67C645B4905B93E7E1CF9136617FB8AB9FED708C",
+        "imports": ["ntoskrnl.exe", "USBD.SYS"]
+      },
+      {
+        "name": "VBoxUSB.inf",
+        "size": 2944,
+        "sha256": "01DB85862DD521042C95968A53823AC8DB66400AB19F399FE938274F62CB89B2"
+      },
+      {
+        "name": "VBoxUSB.cat",
+        "size": 12011,
+        "sha256": "292027C2F0E27BB97573DAD8DC3AB81840701DDC4E76D8B038FC75D479FB0F35",
+        "signer": "Microsoft Windows Hardware Compatibility Publisher",
+        "thumbprint": "6022340C9F4CB00307DF8DB036D392ADAC766212"
+      },
+      {
+        "name": "VBoxUSBMon.sys",
+        "size": 204432,
+        "sha256": "50CB6AF6F2B95F09045D9F5E1D301143165C8C74563C7DE55BE9F900F9D712D0",
+        "imports": ["ntoskrnl.exe"]
+      },
+      {
+        "name": "VBoxUSBMon.inf",
+        "size": 3034,
+        "sha256": "5226980D29B9C1783C85F6E3C32DA90D4511AE4A52287F54F6BA62583F51E7C2"
+      },
+      {
+        "name": "VBoxUSBMon.cat",
+        "size": 11959,
+        "sha256": "1808147C553B61700644DA2D2641CCA8992FB65E0C4680EFE6583E2E3729ECE0",
+        "signer": "Microsoft Windows Hardware Compatibility Publisher",
+        "thumbprint": "6022340C9F4CB00307DF8DB036D392ADAC766212"
+      }
+    ]
+  },
+  "emulation_drivers": {
+    "author": "Vadym Hrynchyshyn",
+    "product": "usbip-win2",
+    "version": "v.0.9.8.1",
+    "license": "BSD-2-Clause",
+    "source_url": "https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.8.1/USBip-0.9.8.1-x64.exe",
+    "source_sha256": "38CAD6D4432B52D5BB9409D9AD03B72FDFFC4ADA4CD3A48FBECA1A2752A8518A",
+    "source_code_url": "https://github.com/vadimgrn/usbip-win2/archive/refs/tags/v.0.9.8.1.zip",
+    "source_code_sha256": "39FDC6D115E77897C042994DDF8B5843AD5BCC77469A786EBF41688949C8FE4B",
+    "files": [
+      {
+        "name": "usbip2_ude.sys",
+        "size": 157200,
+        "sha256": "ABD4FC43DCE40E027E4ACC884CBFE92433E026206F6565C5EE5284A39441169A",
+        "imports": ["ntoskrnl.exe", "WppRecorder.sys", "WDFLDR.SYS", "NETIO.SYS"]
+      },
+      {
+        "name": "usbip2_ude.inf",
+        "size": 2964,
+        "sha256": "1AE9E8DC497929DE1A6BE1291AE1DCA6A19E7FD6C0351E8C266F65DD91F15073"
+      },
+      {
+        "name": "usbip2_ude.cat",
+        "size": 11404,
+        "sha256": "84DD6CC5985857ADF1514A9EE202210FF3EE1384C9BE40FD49D6810E23E25F3A",
+        "signer": "Microsoft Windows Hardware Compatibility Publisher",
+        "thumbprint": "32B4E7CE92A59C722B8BDF7AE3E66520CFB9DE21"
+      },
+      {
+        "name": "usbip2_filter.sys",
+        "size": 61928,
+        "sha256": "B93A5FC3C23D56F9B49634742374E32F269E53F764CAA2D5FCB43E3259F7ECED",
+        "imports": ["ntoskrnl.exe", "WppRecorder.sys"]
+      },
+      {
+        "name": "usbip2_filter.inf",
+        "size": 2051,
+        "sha256": "B7FE01B04793D2F83CF3407601F2C835F1A10C2618E32A52C8FDEF1DA6B79BFF"
+      },
+      {
+        "name": "usbip2_filter.cat",
+        "size": 11425,
+        "sha256": "F259D60BDB5AD9D7A976418BFC9156B788DFCEC9B67C8D05D036EB03FB18FFE1",
+        "signer": "Microsoft Windows Hardware Compatibility Publisher",
+        "thumbprint": "32B4E7CE92A59C722B8BDF7AE3E66520CFB9DE21"
+      }
+    ]
+  }
+}

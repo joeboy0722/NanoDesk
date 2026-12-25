@@ -3,14 +3,17 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"kvm/core/streamtrace"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"kvm/app/automcp"
@@ -37,16 +40,13 @@ type viewState struct {
 	myID                string
 	controller          bool
 	active              bool
-	clip                bool
-	clipBatch           bool
-	clipAllowed         atomic.Bool
-	clipGeneration      atomic.Uint64
-	clipPublished       uint32
-	clipErrorSeq        uint32
-	clipError           string
-	clipSync            clipboard.SyncSender
-	clipControls        uint8
-	clipV               bool
+	clip           bool
+	clipReady      bool
+	clipAllowed    atomic.Bool
+	clipGeneration atomic.Uint64
+	clipCoord      *clipboard.SyncCoordinator
+	clipControls   uint8
+	clipV          bool
 	monitors            []capture.Monitor
 	current             int
 	numbers             map[string]int
@@ -257,8 +257,8 @@ func main() {
 		}
 		native.InboundEnd()
 	}
-	lastClipboard := clipboard.GetSequenceNumber()
-	clipTimer := time.Now()
+	clipMgr := clipboard.DefaultPlatformManager()
+	clipMgr.Start(100 * time.Millisecond)
 	send := func(sid string, m any) error {
 		b, er := json.Marshal(m)
 		if er != nil {
@@ -282,47 +282,19 @@ func main() {
 		v.authPending = true
 		v.attemptPassword = &password
 	}
-	sendClipboard := func(sid, kind string, snapshot clipboard.Snapshot, observed uint32) error {
-		v := views[sid]
-		if v == nil {
-			return fmt.Errorf("連線已結束")
-		}
-		if !snapshot.Empty() {
-			snapshot.SyncMetadata = v.clipSync.Stamp(observed)
-		}
-		data, err := json.Marshal(struct {
-			Type string `json:"type"`
-			clipboard.Snapshot
-		}{kind, snapshot})
-		if err != nil {
-			return err
-		}
-		if err = e.Command(sid, data); err != nil {
-			return err
-		}
-		if !snapshot.Empty() {
-			v.clipPublished = observed
-			if !v.clipSync.Versioned {
-				lastClipboard = observed
-			}
-		}
-		return nil
-	}
 	updateClipboard := func(sid string, v *viewState) {
-		v.setClipboardAllowed(v.clipBatch && v.clip && v.role >= int(auth.RoleStandard))
-		send(sid, map[string]any{"type": "clipboard_auto", "enabled": v.clip})
+		allowed := v.clipReady && v.clip && v.role >= int(auth.RoleStandard)
+		v.setClipboardAllowed(allowed)
+		if v.clipCoord != nil {
+			v.clipCoord.SetAutoEnabled(allowed)
+		}
+		send(sid, clipboard.ClipAuto{Type: clipboard.MsgClipAuto, Enabled: v.clip})
 	}
-	pasteClipboard := func(sid, kind string, v *viewState) {
-		var snapshot clipboard.Snapshot
-		var err error
-		observed := clipboard.GetSequenceNumber()
-		if !clipboard.IsRemoteSequence(observed) && (kind != "clipboard_batch_key" || observed != v.clipPublished) {
-			snapshot, observed, err = e.CaptureClipboard(sid, e.ClipboardLimit(sid), v.clipboardGrant())
+	pasteClipboard := func(sid string, v *viewState) {
+		if v.clipCoord == nil {
+			return
 		}
-		if err == nil {
-			err = sendClipboard(sid, kind, snapshot, observed)
-		}
-		if err != nil {
+		if err := v.clipCoord.TriggerManualPush(true); err != nil {
 			native.Text(sid, err.Error())
 		}
 	}
@@ -511,7 +483,7 @@ func main() {
 							}
 							if ev.B != 0 && v.clipControls != 0 && v.clipAllowed.Load() && v.controller && v.active {
 								if !v.clipV {
-									pasteClipboard(ev.Session, "clipboard_batch_key", v)
+									pasteClipboard(ev.Session, v)
 								}
 								v.clipV = true
 								break
@@ -563,6 +535,12 @@ func main() {
 					break
 				}
 				e.Disconnect(ev.Session)
+				if v := views[ev.Session]; v != nil {
+					v.setClipboardAllowed(false)
+					if v.clipCoord != nil {
+						v.clipCoord.Close()
+					}
+				}
 				delete(views, ev.Session)
 				native.Forget(ev.Session)
 				summary()
@@ -573,14 +551,18 @@ func main() {
 				}
 			case 30:
 				if v := views[ev.Session]; v != nil && v.clipAllowed.Load() && v.controller && v.active {
-					pasteClipboard(ev.Session, "clipboard_batch_paste", v)
+					pasteClipboard(ev.Session, v)
 				}
 			case 31:
 				e.CancelFiles(ev.Session)
 			case 32:
 				if v := views[ev.Session]; v != nil {
+					wasActive := v.active
 					v.active = ev.A != 0
 					updateClipboard(ev.Session, v)
+					if !wasActive && v.active && v.clipCoord != nil && v.clipAllowed.Load() {
+						v.clipCoord.OnLocalChanged(clipMgr.Sequence())
+					}
 				}
 			case 41:
 				if v := views[ev.Session]; v != nil && v.role == 0 {
@@ -593,6 +575,100 @@ func main() {
 				}
 			case 42:
 				e.Disconnect(ev.Session)
+			case 70:
+				// 匯出 .ndprofile（預設不含 AccessKey，僅在使用者勾選時包含）
+				p, err := buildShareProfile(e.Settings(), ev.A != 0)
+				if err != nil {
+					native.Error(err.Error())
+					break
+				}
+				raw, err := appprofile.EncodeNDProfile(p)
+				if err != nil {
+					native.Error(err.Error())
+					break
+				}
+				if err := os.WriteFile(ev.Text, raw, 0600); err != nil {
+					native.Error(err.Error())
+					break
+				}
+				native.Error("已匯出連線設定檔。")
+			case 71:
+				// 匯入 .ndprofile：先顯示伺服器與憑證摘要並經使用者確認後才套用
+				cur := e.Settings()
+				if cur.ServerLocked {
+					native.Error("此版本已內建鎖定伺服器設定，無法匯入覆寫。")
+					break
+				}
+				raw, err := os.ReadFile(ev.Text)
+				if err != nil {
+					native.Error(err.Error())
+					break
+				}
+				p, err := appprofile.DecodeNDProfile(raw)
+				if err != nil {
+					native.Error(err.Error())
+					break
+				}
+				sum, err := appprofile.SummarizeCA(p.CAPEM)
+				if err != nil {
+					native.Error(err.Error())
+					break
+				}
+				keyLine := "Access Key：未包含（保留原設定）"
+				if p.AccessKey != "" {
+					keyLine = "Access Key：已包含（將一併套用）"
+				}
+				msg := fmt.Sprintf(
+					"確定要套用以下連線設定？\n\n伺服器：%s\n憑證主體：%s\n簽發者：%s\n到期日：%s\nSHA-256：%s\n%s",
+					p.Server, sum.Subject, sum.Issuer, sum.NotAfter, appprofile.FormatFingerprint(sum.SHA256), keyLine,
+				)
+				if !native.Confirm("確認匯入 NanoDesk 設定檔", msg) {
+					break
+				}
+				caPath := filepath.Join(filepath.Dir(state.Path), "imported-ca.pem")
+				if err := os.WriteFile(caPath, []byte(p.CAPEM), 0600); err != nil {
+					native.Error(err.Error())
+					break
+				}
+				cur.Server = p.Server
+				cur.CAFile = caPath
+				if p.AccessKey != "" {
+					cur.AccessKey = p.AccessKey
+				}
+				if err := e.SaveSettings(cur); err != nil {
+					native.Error(err.Error())
+					break
+				}
+				native.Settings(e.Settings())
+			case 72:
+				// 產生並顯示連線設定 QR Code
+				p, err := buildShareProfile(e.Settings(), ev.A != 0)
+				if err != nil {
+					native.Error(err.Error())
+					break
+				}
+				payload, fullCA, err := appprofile.EncodeQRPayload(p)
+				if err != nil {
+					native.Error(err.Error())
+					break
+				}
+				mat, size, err := native.BuildQRMatrix(payload)
+				if err != nil {
+					native.Error(err.Error())
+					break
+				}
+				sum, _ := appprofile.SummarizeCA(p.CAPEM)
+				mode := "完整公開 CA（DER/Base64）"
+				if !fullCA {
+					mode = "指紋驗證模式（憑證鏈較大）"
+				}
+				keyNote := "Access Key：未包含"
+				if p.AccessKey != "" {
+					keyNote = "Access Key：已包含"
+				}
+				summaryText := fmt.Sprintf("伺服器：%s\n模式：%s\n%s\nSHA-256：%s",
+					p.Server, mode, keyNote, appprofile.FormatFingerprint(sum.SHA256))
+				native.ShowQR(mat, size, summaryText)
 			case 40:
 				e.Approve(ev.Session, ev.Text, ev.A)
 			}
@@ -639,7 +715,7 @@ func main() {
 						e.Disconnect(msg.Session)
 						break
 					}
-					v := &viewState{deviceID: msg.Text, server: e.Settings().Server, numbers: map[string]int{}, clip: e.Settings().Clipboard, clipPublished: clipboard.GetSequenceNumber()}
+					v := &viewState{deviceID: msg.Text, server: e.Settings().Server, numbers: map[string]int{}, clip: e.Settings().Clipboard}
 
 					v.autoPassword, v.server = pending.password, pending.server
 					tab := pending.tab
@@ -670,6 +746,9 @@ func main() {
 					mcpUI.close(msg.Session)
 					if v := views[msg.Session]; v != nil {
 						v.setClipboardAllowed(false)
+						if v.clipCoord != nil {
+							v.clipCoord.Close()
+						}
 					}
 					native.Close(msg.Session)
 					delete(views, msg.Session)
@@ -689,15 +768,22 @@ func main() {
 					}
 					var m struct {
 						Type, ID, Name, Color, Message, Text, Data, Shape string
-						clipboard.Snapshot
-						Loss         uint32
-						Role         int
-						Monitors     []capture.Monitor
-						Current      int
-						Reused       bool   `json:"reused"`
-						ControllerID string `json:"controller_id"`
-						LocalActive  bool   `json:"local_active"`
-						Members      []struct {
+						Batch                                             clipboard.FormatBatch  `json:"batch,omitempty"`
+						Files                                             *clipboard.ClipboardManifest `json:"files,omitempty"`
+						Base                                              uint32                 `json:"base,omitempty"`
+						Version                                           uint32                 `json:"version,omitempty"`
+						Change                                            string                 `json:"change,omitempty"`
+						Reason                                            string                 `json:"reason,omitempty"`
+						Paste                                             bool                   `json:"paste,omitempty"`
+						Loss                                              uint32
+						Role                                              int
+						OS                                                string `json:"os"`
+						Monitors                                          []capture.Monitor
+						Current                                           int
+						Reused                                            bool   `json:"reused"`
+						ControllerID                                      string `json:"controller_id"`
+						LocalActive                                       bool   `json:"local_active"`
+						Members                                           []struct {
 							Name         string
 							RoleName     string `json:"role_name"`
 							IsController bool   `json:"is_controller"`
@@ -726,7 +812,62 @@ func main() {
 						v.attemptPassword = nil
 						refreshHistory()
 						send(msg.Session, map[string]any{"type": "history_wallpaper_request"})
-						send(msg.Session, map[string]any{"type": "clipboard_batch_hello", "clipboardProtocol": 2})
+						if m.Role >= int(auth.RoleStandard) && v.clipCoord == nil {
+							sid := msg.Session
+							vs := v
+							v.clipCoord = clipboard.NewSyncCoordinator(clipboard.CoordinatorConfig{
+								SessionID: sid,
+								IsHost:    false,
+								Manager:   clipMgr,
+								MaxBytes:  e.Settings().UploadGiB << 30,
+								Allowed: func() bool {
+									return vs.clipAllowed.Load() && vs.active && native.IsActive(sid)
+								},
+								ReadOverride: func(maxBytes int64) (clipboard.UnifiedSnapshot, clipboard.ReadOutcome, uint32, error) {
+									snap, seq, err := e.CaptureClipboard(sid, e.ClipboardLimit(sid), vs.clipboardGrant())
+									if err != nil {
+										if errors.Is(err, syscall.Errno(5)) || strings.Contains(err.Error(), "剪貼簿內容已變更") {
+											return clipboard.UnifiedSnapshot{}, clipboard.ReadEmpty, 0, fmt.Errorf("%w: %v", clipboard.ErrTransient, err)
+										}
+										return clipboard.UnifiedSnapshot{}, clipboard.ReadEmpty, 0, err
+									}
+									if snap.Empty() {
+										return clipboard.UnifiedSnapshot{}, clipboard.ReadEmpty, seq, nil
+									}
+									return clipboard.UnifiedSnapshot{
+										ContentHash: clipboard.ComputeContentHash(snap.Batch, snap.Files),
+										Batch:       snap.Batch,
+										Files:       snap.Files,
+									}, clipboard.ReadOK, seq, nil
+								},
+								WriteOverride: func(u clipboard.UnifiedSnapshot, expectedSeq uint32) (uint32, error) {
+									if u.Files == nil {
+										return 0, fmt.Errorf("missing files manifest")
+									}
+									id := u.Files.ID
+									grant := vs.clipboardGrant()
+									seq, err := native.PublishClipboardFiles(u.Files.Items, u.Batch, expectedSeq, func(item int, offset int64, data []byte) (int, error) {
+										return e.ReadClipboardFile(sid, id, item, offset, data, grant)
+									})
+									if err != nil && (errors.Is(err, syscall.Errno(5)) || strings.Contains(err.Error(), "clipboard changed")) {
+										return 0, fmt.Errorf("%w: %v", clipboard.ErrTransient, err)
+									}
+									return seq, err
+								},
+								Send: func(out any) error {
+									return send(sid, out)
+								},
+								OnError: func(err error) {
+									native.Text(sid, "無法同步本機剪貼簿："+err.Error())
+								},
+							})
+						}
+						caps := clipMgr.Capabilities()
+						send(msg.Session, clipboard.ClipHello{
+							Type:     clipboard.MsgClipHello,
+							Protocol: clipboard.UnifiedProtocolVersion,
+							Caps:     &caps,
+						})
 						native.Authenticated(msg.Session, m.Role)
 						native.Clipboard(msg.Session, v.clip)
 						native.Text(msg.Session, fmt.Sprintf("已授權：%d", m.Role))
@@ -760,13 +901,14 @@ func main() {
 						}
 						v.monitors = m.Monitors
 						v.current = m.Current
+						native.RemoteOS(msg.Session, m.OS)
 						monitors(msg.Session, v)
 					case "my_info":
 						v.myID = m.ID
 					case "control_state":
 						v.controller = v.myID != "" && m.ControllerID == v.myID && !m.LocalActive
 						native.Control(msg.Session, v.controller, m.LocalActive)
-						v.setClipboardAllowed(v.clipBatch && v.clip && v.role >= int(auth.RoleStandard))
+						updateClipboard(msg.Session, v)
 					case "auth_fail":
 						v.authPending = false
 						v.attemptPassword = nil
@@ -775,44 +917,23 @@ func main() {
 						mcpUI.onSessionAuthFail(msg.Session, m.Message)
 					case "operation_error", "control_denied":
 						native.Text(msg.Session, m.Message)
-					case "native_clipboard_batch_ready":
-						v.clipSync.Configure(m.SyncMetadata)
-						v.clipBatch = true
+					case clipboard.MsgClipReady:
+						v.clipReady = true
+						if v.clipCoord != nil {
+							v.clipCoord.OnReady(m.Version)
+						}
 						updateClipboard(msg.Session, v)
-					case "clipboard_ack", "clipboard_conflict":
-						if seq, ok := v.clipSync.Observe(m.SyncMetadata, true); ok && clipboard.GetSequenceNumber() == seq {
-							lastClipboard = seq
+					case clipboard.MsgClipAck:
+						if v.clipCoord != nil {
+							v.clipCoord.HandleAck(clipboard.ClipAck{Type: m.Type, Version: m.Version, Change: m.Change})
 						}
-					case "clipboard_retry":
-						if seq, ok := v.clipSync.Observe(m.SyncMetadata, true); ok && v.clipPublished == seq {
-							v.clipPublished = seq - 1
+					case clipboard.MsgClipNack:
+						if v.clipCoord != nil {
+							v.clipCoord.HandleNack(clipboard.ClipNack{Type: m.Type, Reason: m.Reason, Version: m.Version, Change: m.Change, Message: m.Message})
 						}
-					case "clipboard_batch":
-						expected := lastClipboard
-						if current := clipboard.GetSequenceNumber(); clipboard.IsRemoteSequence(current) {
-							expected = current
-						}
-						if v.clipAllowed.Load() {
-							if m.Files == nil {
-								if seq, err := clipboard.WriteBatch(m.Batch, expected); err == nil {
-									lastClipboard = seq
-									v.clipSync.Observe(m.SyncMetadata, false)
-								}
-							} else if err := m.Files.Validate(e.Settings().UploadGiB << 30); err == nil {
-								id := m.Files.ID
-								grant := v.clipboardGrant()
-								seq, err := native.PublishClipboardFiles(m.Files.Items, m.Batch, expected, func(item int, offset int64, data []byte) (int, error) {
-									return e.ReadClipboardFile(msg.Session, id, item, offset, data, grant)
-								})
-								if err == nil {
-									lastClipboard = seq
-									v.clipSync.Observe(m.SyncMetadata, false)
-								} else if clipboard.GetSequenceNumber() == expected {
-									native.Text(msg.Session, "無法接收檔案／資料夾剪貼簿："+err.Error())
-								}
-							} else {
-								native.Text(msg.Session, "檔案／資料夾剪貼簿超過上限或路徑格式不支援："+err.Error())
-							}
+					case clipboard.MsgClipPush:
+						if v.clipCoord != nil {
+							v.clipCoord.HandlePush(clipboard.ClipPush{Type: m.Type, Base: m.Base, Change: m.Change, Batch: m.Batch, Files: m.Files, Paste: m.Paste})
 						}
 					case "members_update":
 						var lines []string
@@ -833,31 +954,6 @@ func main() {
 			}
 		}
 
-		if time.Since(clipTimer) > 100*time.Millisecond {
-			clipTimer = time.Now()
-			seq := clipboard.GetSequenceNumber()
-			if !clipboard.IsRemoteSequence(seq) {
-				for sid, v := range views {
-					if v.clipAllowed.Load() && v.active && native.IsActive(sid) && seq != v.clipPublished {
-						snapshot, observed, err := e.CaptureClipboard(sid, e.ClipboardLimit(sid), v.clipboardGrant())
-						if err == nil && !snapshot.Empty() {
-							err = sendClipboard(sid, "clipboard_batch", snapshot, observed)
-						}
-						if err != nil && (v.clipErrorSeq != seq || v.clipError != err.Error()) {
-							v.clipErrorSeq, v.clipError = seq, err.Error()
-							native.Text(sid, "無法同步本機剪貼簿："+err.Error())
-						}
-						if err == nil {
-							v.clipPublished = observed
-							if snapshot.Empty() {
-								lastClipboard = observed
-							}
-						}
-						break
-					}
-				}
-			}
-		}
 		if result == 0 {
 			time.Sleep(8 * time.Millisecond)
 		}
@@ -865,4 +961,33 @@ func main() {
 }
 func keyCode(vk int, extended bool, scan int) string {
 	return input.VKToCode(vk, extended, scan)
+}
+
+func buildShareProfile(s identity.Settings, includeKey bool) (appprofile.Profile, error) {
+	if strings.TrimSpace(s.Server) == "" {
+		return appprofile.Profile{}, fmt.Errorf("請先設定伺服器網址")
+	}
+	caPEM := strings.TrimSpace(s.EmbeddedCA)
+	if caPEM == "" && strings.TrimSpace(s.CAFile) != "" {
+		b, err := os.ReadFile(s.CAFile)
+		if err != nil {
+			return appprofile.Profile{}, fmt.Errorf("讀取 CA 憑證失敗：%w", err)
+		}
+		caPEM = string(b)
+	}
+	if caPEM == "" {
+		return appprofile.Profile{}, fmt.Errorf("目前未設定自訂公開 CA 憑證，無需匯出憑證")
+	}
+	p := appprofile.Profile{
+		Version: 1,
+		Server:  strings.TrimSpace(s.Server),
+		CAPEM:   caPEM,
+	}
+	if includeKey {
+		p.AccessKey = strings.TrimSpace(s.AccessKey)
+	}
+	if err := p.Validate(); err != nil {
+		return appprofile.Profile{}, err
+	}
+	return p, nil
 }

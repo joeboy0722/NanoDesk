@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/nd_blue" />
+    <foreground>
+        <inset
+            android:drawable="@drawable/ic_nanodesk"
+            android:inset="22%" />
+    </foreground>
+</adaptive-icon>

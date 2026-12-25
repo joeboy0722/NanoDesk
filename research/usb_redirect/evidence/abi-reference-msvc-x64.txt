@@ -1,0 +1,76 @@
+﻿=== MSVC x64 ABI REFERENCE (Official Headers) ===
+
+[usbip-win2 v.0.9.8.1: include/usbip/vhci.h]
+IOCTL_PLUGIN_HARDWARE          = 0x0022E000
+IOCTL_PLUGOUT_HARDWARE         = 0x0022E004
+IOCTL_GET_IMPORTED_DEVICES     = 0x0022E008
+IOCTL_SET_PERSISTENT           = 0x0022E00C
+IOCTL_GET_PERSISTENT           = 0x0022E010
+IOCTL_STOP_ATTACH_ATTEMPTS     = 0x0022E014
+IOCTL_PLUGIN_HARDWARE_ONCE     = 0x0022E018
+sizeof(plugin_hardware)        = 1124, align = 4
+offsetof(plugin_hardware, busid)      = 12
+offsetof(plugin_hardware, host)       = 76
+offsetof(plugin_hardware, serial)     = 1104
+offsetof(plugin_hardware, wsk_events) = 1120
+sizeof(plugout_hardware)       = 8, align = 4
+sizeof(stop_attach_attempts)   = 1108, align = 4
+offsetof(stop_attach_attempts, busid) = 12
+offsetof(stop_attach_attempts, host)  = 76
+offsetof(stop_attach_attempts, count) = 1104
+sizeof(imported_device)        = 1132, align = 4
+offsetof(imported_device, devid)      = 1100
+offsetof(imported_device, wsk_events) = 1129
+sizeof(get_imported_devices)   = 1136, offsetof(devices) = 4
+
+[VirtualBox 7.2.24: include/VBox/usblib-win.h & usbfilter.h]
+SUPUSBFLT_IOCTL_GET_NUM_DEVICES = 0x00229808
+SUPUSBFLT_IOCTL_USB_CHANGE      = 0x00229810
+SUPUSBFLT_IOCTL_DISABLE_CAPTURE = 0x00229814
+SUPUSBFLT_IOCTL_ENABLE_CAPTURE  = 0x00229818
+SUPUSBFLT_IOCTL_IGNORE_DEVICE   = 0x0022983C
+SUPUSBFLT_IOCTL_GET_VERSION     = 0x00229840
+SUPUSBFLT_IOCTL_ADD_FILTER      = 0x00229844
+SUPUSBFLT_IOCTL_REMOVE_FILTER   = 0x00229848
+SUPUSBFLT_IOCTL_CAPTURE_DEVICE  = 0x0022984C
+SUPUSBFLT_IOCTL_RELEASE_DEVICE  = 0x00229850
+SUPUSBFLT_IOCTL_RUN_FILTERS     = 0x00229854
+SUPUSBFLT_IOCTL_GET_DEVICE      = 0x0022985C
+SUPUSB_IOCTL_TEST               = 0x00229804
+SUPUSB_IOCTL_GET_DEVICE         = 0x0022980C
+SUPUSB_IOCTL_SEND_URB           = 0x0022981C
+SUPUSB_IOCTL_USB_RESET          = 0x00229820
+SUPUSB_IOCTL_USB_SELECT_INTERFACE = 0x00229824
+SUPUSB_IOCTL_USB_SET_CONFIG     = 0x00229828
+SUPUSB_IOCTL_USB_CLAIM_DEVICE   = 0x0022982C
+SUPUSB_IOCTL_USB_RELEASE_DEVICE = 0x00229830
+SUPUSB_IOCTL_IS_OPERATIONAL     = 0x00229834
+SUPUSB_IOCTL_USB_CLEAR_ENDPOINT = 0x00229838
+SUPUSB_IOCTL_GET_VERSION        = 0x0022983C
+SUPUSB_IOCTL_USB_ABORT_ENDPOINT = 0x00229840
+sizeof(USBSUP_GETDEV)           = 8, offsetof(hDevice) = 0
+sizeof(USBSUP_GETDEV_MON)       = 4, offsetof(enmState) = 0
+sizeof(USBSUP_VERSION)          = 8
+sizeof(USBSUP_FLTADDOUT)        = 12, offsetof(rc) = 8
+sizeof(USBSUP_CAPTURE)          = 6
+sizeof(USBSUP_CLAIMDEV)         = 2
+sizeof(USBSUP_GETNUMDEV)        = 4
+sizeof(USBSUP_USB_CHANGE)       = 8, offsetof(cUSBStateChange) = 4
+sizeof(USBSUP_SET_CONFIG)       = 1
+sizeof(USBSUP_SELECT_INTERFACE) = 2
+sizeof(USBSUP_CLEAR_ENDPOINT)   = 1
+sizeof(USBSUP_ISOCPKT)          = 8
+sizeof(USBSUP_URB)              = 104
+offsetof(USBSUP_URB, error)     = 16
+offsetof(USBSUP_URB, len)       = 20
+offsetof(USBSUP_URB, buf)       = 28
+offsetof(USBSUP_URB, numIsoPkts)= 36
+offsetof(USBSUP_URB, aIsoPkts)  = 40
+sizeof(USBSUP_DEVID)            = 520, offsetof(DrvKeyName) = 8
+sizeof(USBFILTER)               = 312, align = 4
+offsetof(USBFILTER, u32Magic)   = 0
+offsetof(USBFILTER, enmType)    = 4
+offsetof(USBFILTER, aFields)    = 8, sizeof(aFields) = 44
+offsetof(USBFILTER, offCurEnd)  = 52
+offsetof(USBFILTER, achStrTab)  = 56
+USBFILTER_MAGIC                 = 0x19670408

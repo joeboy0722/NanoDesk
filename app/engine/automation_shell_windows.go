@@ -353,6 +353,32 @@ func (s *shellManager) cancelGuard(owner, id string, allowed func() bool) (any, 
 	}
 	return map[string]any{"job_id": id, "state": w.jobs[id].State}, nil
 }
+
+func (s *shellManager) listJobs(owner string) []WorkItem {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []WorkItem
+	if w := s.owners[owner]; w != nil {
+		for _, j := range w.jobs {
+			out = append(out, WorkItem{j.ID, "shell", j.State, "PowerShell " + j.Error})
+		}
+	}
+	return out
+}
+
+func (s *shellManager) removeJob(owner, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.owners[owner]
+	if w == nil || w.jobs[id] == nil {
+		return fmt.Errorf("JOB_NOT_FOUND")
+	}
+	if w.current == w.jobs[id] {
+		return fmt.Errorf("JOB_RUNNING")
+	}
+	delete(w.jobs, id)
+	return nil
+}
 func (p *Peer) automationShell(r AutomationReply) (any, error) {
 	if p.automationRole() != auth.RoleAdmin {
 		return nil, fmt.Errorf("PERMISSION_DENIED")

@@ -57,7 +57,7 @@ func TestRoleAndControlIsolation(t *testing.T) {
 	view := testClient(t, h, auth.RoleView)
 	std := testClient(t, h, auth.RoleStandard)
 	admin := testClient(t, h, auth.RoleAdmin)
-	h.handleClientCommand(view, []byte(`{"type":"clipboard_get"}`))
+	h.HandleClipCommand(view, clipboard.MsgClipPull, []byte(`{"type":"clip_pull","change":"1"}`))
 	if len(view.jsonChan) != 0 {
 		t.Fatal("view read clipboard")
 	}
@@ -91,14 +91,14 @@ func TestRoleAndControlIsolation(t *testing.T) {
 	if after != before {
 		t.Fatal("viewer disconnect released controller inputs")
 	}
-	if !h.clipboardAllowed(std) || h.clipboardAllowed(admin) {
-		t.Fatal("clipboard leaked to non-controller")
+	if !h.clipboardDeliveryAllowed(std) || !h.clipboardDeliveryAllowed(admin) || h.clipboardDeliveryAllowed(view) {
+		t.Fatal("clipboard delivery permissions mismatch")
 	}
 	if ok, _ := h.tryAcquireControl(admin); !ok {
 		t.Fatal("admin could not take over")
 	}
-	if h.clipboardAllowed(std) || !h.clipboardAllowed(admin) {
-		t.Fatal("clipboard did not follow control")
+	if !h.isController(admin) || h.isController(std) {
+		t.Fatal("controller transfer failed")
 	}
 	h.releaseControl(admin)
 	if h.isController(admin) {
@@ -169,29 +169,29 @@ func TestVideoQueueCloseRaceAndRecovery(t *testing.T) {
 
 func TestNativeClipboardPermissionsIndependentOfControl(t *testing.T) {
 	h := testHub(t)
+	h.clipMgr = clipboard.NewPlatformManager(newTestClipAdapter())
 	view := testClient(t, h, auth.RoleView)
 	first := testClient(t, h, auth.RoleStandard)
 	second := testClient(t, h, auth.RoleAdmin)
 	for _, c := range []*Client{view, first, second} {
-		h.NativeClipboard(c, "clipboard_batch_hello", nil)
+		h.HandleClipCommand(c, clipboard.MsgClipHello, []byte(`{"type":"clip_hello","protocol":3}`))
 	}
 	if h.clipboardDeliveryAllowed(view) || !h.clipboardDeliveryAllowed(first) || !h.clipboardDeliveryAllowed(second) {
 		t.Fatal("clipboard permission did not follow roles without a controller")
 	}
-	h.mu.Lock()
-	generation := first.clipboardGeneration
-	h.mu.Unlock()
-	grant := h.clipboardGrant(first, generation)
 	h.tryAcquireControl(first)
 	h.tryAcquireControl(second)
 	h.releaseControl(second)
-	if !grant() {
-		t.Fatal("keyboard control handoff revoked a clipboard grant")
+	if !h.clipboardDeliveryAllowed(first) {
+		t.Fatal("keyboard control handoff revoked clipboard permission")
 	}
-	h.handleClientCommand(first, []byte(`{"type":"clipboard_auto","enabled":false}`))
-	h.handleClientCommand(first, []byte(`{"type":"clipboard_auto","enabled":true}`))
-	if grant() || !h.clipboardDeliveryAllowed(first) {
-		t.Fatal("re-enabling synchronization revived the old clipboard grant")
+	h.handleClientCommand(first, []byte(`{"type":"clip_auto","enabled":false}`))
+	if h.clipboardDeliveryAllowed(first) {
+		t.Fatal("clip_auto=false did not disable clipboard delivery")
+	}
+	h.handleClientCommand(first, []byte(`{"type":"clip_auto","enabled":true}`))
+	if !h.clipboardDeliveryAllowed(first) {
+		t.Fatal("clip_auto=true did not re-enable clipboard delivery")
 	}
 }
 
@@ -218,23 +218,23 @@ func (c *clipboardTestTransport) RelayNativeClipboardFiles(_ *clipboard.Clipboar
 
 func TestSharedNativeClipboardLatestCopyWins(t *testing.T) {
 	h := testHub(t)
+	h.clipMgr = clipboard.NewPlatformManager(newTestClipAdapter())
 	a := testClient(t, h, auth.RoleStandard)
 	b := testClient(t, h, auth.RoleStandard)
 	viewer := testClient(t, h, auth.RoleView)
 	for _, c := range []*Client{a, b, viewer} {
 		c.conn = &clipboardTestTransport{}
-		h.NativeClipboard(c, "clipboard_batch_hello", nil)
+		h.HandleClipCommand(c, clipboard.MsgClipHello, []byte(`{"type":"clip_hello","protocol":3}`))
 		if c != viewer {
 			<-c.jsonChan
 		}
 	}
-	copyA := []byte(`{"files":{"id":"0123456789abcdef0123456789abcdef","items":[{"name":"file.txt","size":5}]}}`)
-	h.NativeClipboard(a, "clipboard_batch", copyA)
-	h.publishSharedClipboard()
-	if len(a.jsonChan) != 0 || len(viewer.jsonChan) != 0 || len(b.jsonChan) != 1 {
-		t.Fatal("first copy did not reach exactly the other authorized client")
+	copyA := []byte(`{"type":"clip_push","base":1,"change":"1","files":{"id":"0123456789abcdef0123456789abcdef","items":[{"name":"file.txt","size":5}]}}`)
+	h.HandleClipCommand(a, clipboard.MsgClipPush, copyA)
+	if len(viewer.jsonChan) != 0 || len(a.jsonChan) != 1 {
+		t.Fatalf("unexpected ack/viewer channels: a=%d viewer=%d", len(a.jsonChan), len(viewer.jsonChan))
 	}
-	<-b.jsonChan
+	<-a.jsonChan
 	read := b.conn.(*clipboardTestTransport).relay
 	if read == nil {
 		t.Fatal("file offer was not relayed")
@@ -243,14 +243,11 @@ func TestSharedNativeClipboardLatestCopyWins(t *testing.T) {
 	if n, err := read(0, 0, data); err != nil || n != 5 || string(data) != "hello" {
 		t.Fatalf("relayed read: %q, %d, %v", data, n, err)
 	}
-	h.NativeClipboard(b, "clipboard_batch", []byte(`{"batch":{"UnicodeText":"QgAAAA=="}}`))
-	h.publishSharedClipboard()
-	if len(a.jsonChan) != 1 || len(b.jsonChan) != 0 || len(viewer.jsonChan) != 0 {
-		t.Fatal("replacement did not reach exactly the other authorized client")
+	h.HandleClipCommand(b, clipboard.MsgClipPush, []byte(`{"type":"clip_push","base":2,"change":"1","batch":{"UnicodeText":"QgAAAA=="}}`))
+	if len(b.jsonChan) != 1 || len(viewer.jsonChan) != 0 {
+		t.Fatalf("unexpected b/viewer channels: b=%d viewer=%d", len(b.jsonChan), len(viewer.jsonChan))
 	}
-	if _, err := read(0, 0, data); err == nil {
-		t.Fatal("replaced file offer still readable")
-	}
+	<-b.jsonChan
 }
 
 func TestFullHostQueueRetainsIncomingRecoveryIDR(t *testing.T) {

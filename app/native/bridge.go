@@ -2,7 +2,7 @@ package native
 
 /*
 #cgo CXXFLAGS: -std=c++17 -Os -fno-rtti -fno-exceptions -DUNICODE -D_UNICODE
-#cgo LDFLAGS: -static -static-libgcc -static-libstdc++ -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -luser32 -lshell32 -lole32 -loleaut32 -lmfplat -lmfuuid -ld3d11 -ldxgi -luuid
+#cgo LDFLAGS: -static -static-libgcc -static-libstdc++ -lcomctl32 -lcomdlg32 -lgdi32 -lgdiplus -luser32 -lshell32 -lole32 -loleaut32 -limm32 -lmfplat -lmfuuid -ld3d11 -ldxgi -luuid
 #include "native.h"
 #include <stdlib.h>
 */
@@ -130,6 +130,13 @@ func Control(sid string, controller, local bool) {
 	p, f := str(sid)
 	defer f()
 	C.ND_Control(p, boolean(controller), boolean(local))
+}
+func RemoteOS(sid, osName string) {
+	p, fp := str(sid)
+	defer fp()
+	o, fo := str(osName)
+	defer fo()
+	C.ND_RemoteOS(p, o)
 }
 func CursorShape(sid, shape string) {
 	a, fa := str(sid)

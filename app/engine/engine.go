@@ -1064,7 +1064,7 @@ func (p *Peer) handle(b []byte) {
 		}
 		return
 	}
-	if !host.NativeClipboard(c, msg.Type, b) {
+	if !host.HandleClipCommand(c, msg.Type, b) {
 		host.Command(c, b)
 	}
 }

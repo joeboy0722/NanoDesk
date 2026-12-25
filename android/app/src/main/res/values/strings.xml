@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NanoDesk</string>
+    <string name="accessibility_service_description">NanoDesk 遠端控制無障礙服務：僅於使用者明確授權連線期間，將遠端滑鼠、手勢與文字輸入轉換為本機操作。</string>
+
+    <!-- 狀態與一般 -->
+    <string name="status_unconfigured">尚未設定伺服器</string>
+    <string name="status_connecting">連線中…</string>
+    <string name="status_online">線上</string>
+    <string name="status_offline">離線</string>
+    <string name="id_placeholder">--- --- ----</string>
+    <string name="action_copy">複製 ID</string>
+    <string name="copied_toast">已複製至剪貼簿</string>
+    <string name="btn_settings">設定</string>
+    <string name="btn_back">返回</string>
+
+    <!-- 首頁（對齊 Windows APP） -->
+    <string name="section_remote_connect">連線至遠端電腦</string>
+    <string name="hint_remote_id">輸入十位數字 ID</string>
+    <string name="btn_connect">連線</string>
+    <string name="err_server_first">請先至右上角設定伺服器網址</string>
+    <string name="err_invalid_id">請輸入有效的 10 位數遠端 ID</string>
+
+    <string name="label_device_id">本機 ID</string>
+    <string name="conn_stats_fmt">連入：%1$d 台　連出：%2$d 台</string>
+    <string name="conn_stats_idle">目前沒有連線</string>
+
+    <string name="section_host_share">本機螢幕分享</string>
+    <string name="capture_idle">螢幕分享：未啟用</string>
+    <string name="capture_active">螢幕分享：傳輸中 (%1$s)</string>
+    <string name="btn_start_share">開始螢幕分享</string>
+    <string name="btn_stop_share">停止螢幕分享</string>
+
+    <string name="section_recent">最近連線</string>
+    <string name="recent_empty">尚無最近連線紀錄，連線成功後將自動儲存。</string>
+    <string name="recent_saved_pwd">已儲存密碼</string>
+    <string name="recent_manual_auth">每次請求授權</string>
+    <string name="action_edit">編輯</string>
+    <string name="action_delete">刪除</string>
+    <string name="edit_computer_title">編輯連線項目</string>
+    <string name="hint_computer_name">裝置名稱（選填）</string>
+    <string name="hint_saved_pwd">登入密碼（留空則清除）</string>
+
+    <!-- 設定頁 -->
+    <string name="settings_title">設定</string>
+    <string name="section_general">一般</string>
+    <string name="general_desc">NanoDesk Android 可同時作為控制端與被控端。啟動後會自動連線伺服器並維持背景重連；Android 無法支援系統鎖定畫面服務與桌面本機 MCP 服務。</string>
+    <string name="label_theme">外觀主題</string>
+    <string name="theme_system">跟隨系統</string>
+    <string name="theme_light">淺色</string>
+    <string name="theme_dark">深色</string>
+    <string name="label_default_mode">預設操作模式</string>
+    <string name="mode_direct">直接觸控</string>
+    <string name="mode_trackpad">觸控板</string>
+
+    <string name="section_server_cfg">連線與伺服器</string>
+    <string name="hint_server_url">伺服器網址 (https://host:port)</string>
+    <string name="hint_access_key">存取金鑰（選填）</string>
+    <string name="tls_status_custom">TLS 憑證：已設定自簽 CA</string>
+    <string name="tls_status_system">TLS 憑證：使用系統預設信任憑證</string>
+    <string name="btn_tls_import">匯入 PEM</string>
+    <string name="btn_tls_view">檢視 / 更換</string>
+    <string name="btn_tls_clear">清除</string>
+    <string name="tls_dialog_title">自簽公開 CA PEM</string>
+    <string name="hint_ca_pem">貼上 -----BEGIN CERTIFICATE----- 內容</string>
+
+    <string name="section_security">安全與授權</string>
+    <string name="hint_pwd_view">僅觀看密碼（留空則停用）</string>
+    <string name="hint_pwd_std">一般控制密碼（留空則停用）</string>
+    <string name="hint_pwd_admin">完全控制密碼（留空則停用）</string>
+    <string name="a11y_enabled">無障礙控制：已啟用（允許遠端輸入）</string>
+    <string name="a11y_disabled">無障礙控制：未啟用（僅支援觀看）</string>
+    <string name="btn_a11y_guide">設定無障礙控制</string>
+
+    <string name="section_audio_files">音訊與檔案</string>
+    <string name="audio_cap_supported">系統音訊擷取：支援 (API %1$d)</string>
+    <string name="audio_cap_unsupported">系統音訊擷取：不支援（需 Android 10 / API 29+）</string>
+    <string name="received_files_fmt">已接收檔案：%1$d 個（%2$s）</string>
+    <string name="btn_clear_received">清空已接收檔案</string>
+
+    <string name="section_about_diag">關於與診斷</string>
+    <string name="mcp_status_disabled">MCP AI 控制：Android 預設關閉（保留核心相容，不開啟桌面本機埠）</string>
+    <string name="btn_clear_log">清除日誌</string>
+    <string name="btn_copy_log">複製日誌</string>
+    <string name="btn_save_apply">儲存並套用</string>
+
+    <!-- 人工授權與引導對話框 -->
+    <string name="approval_title">NanoDesk — 連線授權</string>
+    <string name="approval_msg">遠端裝置 %1$s (%2$s) 請求連線至本機，請選擇授權等級：</string>
+    <string name="approval_view">僅觀看</string>
+    <string name="approval_standard">一般控制</string>
+    <string name="approval_admin">完全控制</string>
+    <string name="approval_reject">拒絕</string>
+
+    <string name="a11y_guide_title">啟用無障礙遠端控制</string>
+    <string name="a11y_guide_msg_13">側載安裝的 APK（Android 13+）預設會鎖定受限設定，請依序操作：\n\n1. 前往「無障礙」點選「NanoDesk 遠端控制」觸發提示。\n2. 開啟「應用程式資訊」→ 右上角「允許受限設定」。\n3. 返回「無障礙」開啟服務。</string>
+    <string name="a11y_guide_msg_legacy">請於系統「無障礙」設定中開啟「NanoDesk 遠端控制」，即可允許遠端點擊、拖曳與導航。</string>
+    <string name="btn_open_a11y">前往無障礙設定</string>
+    <string name="btn_app_info">應用程式資訊</string>
+    <string name="btn_cancel">取消</string>
+    <string name="btn_save">儲存</string>
+
+    <!-- 遠端控制頁 -->
+    <string name="viewer_connecting">正在建立加密連線 %1$s…</string>
+    <string name="viewer_channel_ready">通道已就緒，請選擇授權方式</string>
+    <string name="viewer_auth_hint">請求被控端人工授權，或輸入無人值守密碼</string>
+    <string name="btn_request_auth">請求授權</string>
+    <string name="hint_viewer_pwd">輸入無人值守密碼</string>
+    <string name="btn_pwd_login">密碼登入</string>
+    <string name="role_view">僅觀看</string>
+    <string name="role_standard">一般控制</string>
+    <string name="role_admin">完全控制</string>
+    <string name="role_none">未授權</string>
+    <string name="btn_keyboard">鍵盤</string>
+    <string name="btn_control_take">接管</string>
+    <string name="btn_control_release">釋放</string>
+    <string name="btn_laser">指示筆</string>
+    <string name="btn_chat">對話</string>
+    <string name="btn_members">成員</string>
+    <string name="btn_info">資訊</string>
+    <string name="btn_audio_on">音訊:開</string>
+    <string name="btn_audio_off">音訊:關</string>
+    <string name="btn_clipboard">剪貼簿</string>
+    <string name="btn_file">傳檔</string>
+    <string name="btn_monitor">螢幕</string>
+    <string name="btn_reset_zoom">重設</string>
+    <string name="btn_fullscreen">全螢幕</string>
+    <string name="btn_disconnect">斷線</string>
+    <string name="hint_type_text">輸入文字傳送至遠端…</string>
+    <string name="hint_chat_input">輸入單行對話訊息…</string>
+    <string name="btn_send">傳送</string>
+    <string name="btn_scan_qr">掃描 QR</string>
+    <string name="btn_import_profile">匯入設定檔</string>
+    <string name="btn_export_profile">匯出設定檔</string>
+    <string name="cb_export_include_key">匯出時包含存取金鑰（Access Key，預設不包含）</string>
+    <string name="qr_scan_hint">請將 NanoDesk 設定 QR Code 對準畫面中央</string>
+    <string name="qr_camera_denied">未授與相機權限，無法掃描 QR Code</string>
+    <string name="qr_camera_open_fail">無法開啟相機</string>
+    <string name="profile_confirm_title">確認套用連線設定</string>
+    <string name="btn_apply">套用</string>
+</resources>

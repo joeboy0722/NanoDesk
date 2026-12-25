@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="nd_shell">#11151B</color>
+    <color name="nd_paper">#1B212A</color>
+    <color name="nd_ink">#F1F5F9</color>
+    <color name="nd_muted">#94A3B8</color>
+    <color name="nd_edge">#2D3748</color>
+    <color name="nd_blue">#4B7BF5</color>
+    <color name="nd_blue_pressed">#3461D6</color>
+    <color name="nd_blue_tint">#1E2E4F</color>
+    <color name="nd_danger">#E05260</color>
+    <color name="nd_danger_tint">#3B1B20</color>
+    <color name="nd_success">#34D399</color>
+    <color name="nd_success_tint">#12352A</color>
+    <color name="nd_warn">#FBBF24</color>
+    <color name="nd_warn_tint">#3A2B12</color>
+    <color name="nd_canvas">#0B0E12</color>
+    <color name="nd_input_bg">#141920</color>
+</resources>

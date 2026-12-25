@@ -123,23 +123,23 @@ func (offer *FileOffer) Open(index int) (*os.File, error) {
 // Windows Shell. Each directory must appear before its children.
 func ValidateFileItems(items []FileItem, maxBytes int64) error {
 	if len(items) == 0 || len(items) > maxFileDropPaths || maxBytes < 0 {
-		return fmt.Errorf("invalid clipboard manifest size")
+		return errors.New("invalid clipboard manifest size")
 	}
 	dirs := make(map[string]bool)
 	seen := make(map[string]bool)
 	for _, item := range items {
 		wide, err := syscall.UTF16FromString(item.Name)
 		if err != nil || len(wide) > 260 {
-			return fmt.Errorf("檔案／資料夾相對路徑超過 259 字元或名稱無效")
+			return errors.New("檔案／資料夾相對路徑超過 259 字元或名稱無效")
 		}
 		for _, component := range strings.Split(item.Name, "\\") {
 			if component == "" || strings.ContainsAny(component, "/:*?<>|\"") ||
 				strings.TrimRight(component, " .") != component || component == "." || component == ".." || !filepath.IsLocal(component) {
-				return fmt.Errorf("invalid clipboard item path")
+				return errors.New("invalid clipboard item path")
 			}
 			for _, r := range component {
 				if r < 32 {
-					return fmt.Errorf("invalid clipboard item path")
+					return errors.New("invalid clipboard item path")
 				}
 			}
 		}
@@ -147,7 +147,7 @@ func ValidateFileItems(items []FileItem, maxBytes int64) error {
 		parent := filepath.Dir(key)
 		if seen[key] || parent != "." && !dirs[parent] ||
 			item.Size < 0 || item.Size > maxBytes || item.Directory && item.Size != 0 {
-			return fmt.Errorf("invalid clipboard item metadata")
+			return errors.New("invalid clipboard item metadata")
 		}
 		seen[key] = true
 		dirs[key] = item.Directory
@@ -166,7 +166,7 @@ type ClipboardManifest struct {
 func (m ClipboardManifest) Validate(limit int64) error {
 	id, err := hex.DecodeString(m.ID)
 	if err != nil || len(id) != 16 {
-		return fmt.Errorf("檔案剪貼簿識別碼無效")
+		return errors.New("檔案剪貼簿識別碼無效")
 	}
 	return ValidateFileItems(m.Items, limit)
 }
