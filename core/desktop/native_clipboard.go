@@ -48,7 +48,7 @@ func (h *StreamHub) ensureClipCoordinator(c *Client) *clipboard.SyncCoordinator 
 
 	var readOverride func(int64) (clipboard.UnifiedSnapshot, clipboard.ReadOutcome, uint32, error)
 	var writeOverride func(clipboard.UnifiedSnapshot, uint32) (uint32, error)
-	if hasTransport && runtime.GOOS == "windows" {
+	if hasTransport && (runtime.GOOS == "windows" || runtime.GOOS == "linux") {
 		allowedFn := func() bool { return h.clipboardDeliveryAllowed(c) }
 		readOverride = func(maxBytes int64) (clipboard.UnifiedSnapshot, clipboard.ReadOutcome, uint32, error) {
 			snap, seq, err := transport.CaptureNativeClipboard(maxBytes, allowedFn)

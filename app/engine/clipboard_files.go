@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"kvm/core/clipboard"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -239,9 +240,13 @@ func (p *Peer) InstallNativeClipboard(snapshot clipboard.Snapshot, expected uint
 		err      error
 	}
 	done := make(chan result, 1)
-	timer := time.NewTimer(2 * time.Second)
+	timeout := 2 * time.Second
+	if runtime.GOOS == "linux" {
+		timeout = 30 * time.Second
+	}
+	timer := time.NewTimer(timeout)
 	defer timer.Stop()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(timeout)
 	e.emit(Event{Kind: "clipboard_install", Run: func() {
 		if time.Now().After(deadline) || !allowed() {
 			done <- result{err: fmt.Errorf("剪貼簿未授權或已逾時")}

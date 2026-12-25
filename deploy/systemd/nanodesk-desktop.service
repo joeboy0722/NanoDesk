@@ -1,0 +1,17 @@
+# NanoDesk Linux 桌面工作階段服務（systemd --user）
+# 安裝位置建議：~/.config/systemd/user/nanodesk-desktop.service
+# 啟用指令：systemctl --user daemon-reload && systemctl --user enable --now nanodesk-desktop
+
+[Unit]
+Description=NanoDesk Linux Desktop Host (X11)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/nanodesk-linux --cli
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && (!linux || android)
 
 package clipboard
 
@@ -14,6 +14,9 @@ var (
 	platformClipMu        sync.RWMutex
 	platformClipReadText  func() (string, error)
 	platformClipWriteText func(string) error
+	platformClipReadPNG   func() ([]byte, error)
+	platformClipWritePNG  func([]byte) error
+	platformClipWriteFile func(string) error
 )
 
 // SetPlatformText 註冊非 Windows 平台之文字剪貼簿讀寫實作；傳入 nil 代表明確不支援。
@@ -21,6 +24,21 @@ func SetPlatformText(readFn func() (string, error), writeFn func(string) error) 
 	platformClipMu.Lock()
 	platformClipReadText = readFn
 	platformClipWriteText = writeFn
+	platformClipMu.Unlock()
+}
+
+// SetPlatformImage 註冊非 Windows 平台之 PNG 圖片剪貼簿讀寫實作。
+func SetPlatformImage(readFn func() ([]byte, error), writeFn func([]byte) error) {
+	platformClipMu.Lock()
+	platformClipReadPNG = readFn
+	platformClipWritePNG = writeFn
+	platformClipMu.Unlock()
+}
+
+// SetPlatformFileDrop 註冊非 Windows 平台之檔案剪貼簿寫入實作。
+func SetPlatformFileDrop(writeFn func(string) error) {
+	platformClipMu.Lock()
+	platformClipWriteFile = writeFn
 	platformClipMu.Unlock()
 }
 
@@ -85,18 +103,36 @@ func WriteText(text string) error {
 	return errors.ErrUnsupported
 }
 
-// WriteImagePNG 在未實作平台明確回報不支援
+// WriteImagePNG 寫入 PNG 圖片至平台剪貼簿；未實作時明確回報不支援
 func WriteImagePNG(pngData []byte) error {
+	platformClipMu.RLock()
+	fn := platformClipWritePNG
+	platformClipMu.RUnlock()
+	if fn != nil {
+		return fn(pngData)
+	}
 	return errors.ErrUnsupported
 }
 
-// ReadImagePNG 在未實作平台明確回報不支援
+// ReadImagePNG 讀取平台剪貼簿中的 PNG 圖片；未實作時明確回報不支援
 func ReadImagePNG() ([]byte, error) {
+	platformClipMu.RLock()
+	fn := platformClipReadPNG
+	platformClipMu.RUnlock()
+	if fn != nil {
+		return fn()
+	}
 	return nil, errors.ErrUnsupported
 }
 
-// WriteFileDrop 在未實作平台明確回報不支援
+// WriteFileDrop 將本地檔案路徑以平台格式寫入剪貼簿；未實作時明確回報不支援
 func WriteFileDrop(filePath string) error {
+	platformClipMu.RLock()
+	fn := platformClipWriteFile
+	platformClipMu.RUnlock()
+	if fn != nil {
+		return fn(filePath)
+	}
 	return errors.ErrUnsupported
 }
 

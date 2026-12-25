@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=NanoDesk
+GenericName=Remote Desktop
+Comment=NanoDesk 跨平台遠端桌面控制與被控端
+Exec=/usr/bin/nanodesk-linux
+Icon=nanodesk
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=remote;desktop;kvm;nanodesk;
+StartupNotify=true
+StartupWMClass=NanoDesk Linux

@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && (!linux || android)
 
 package clipboard
 
@@ -63,28 +63,52 @@ func (a *otherAdapter) Sequence() uint32 {
 	return a.seq.Load()
 }
 
-func (a *otherAdapter) Read(_ int64) (UnifiedSnapshot, ReadOutcome, uint32, error) {
+func (a *otherAdapter) Read(maxBytes int64) (UnifiedSnapshot, ReadOutcome, uint32, error) {
+	caps := a.Capabilities()
 	txt, err := ReadText()
 	if err != nil {
 		if errors.Is(err, ErrRestricted) {
 			return UnifiedSnapshot{}, ReadRestricted, a.seq.Load(), nil
 		}
-		return UnifiedSnapshot{}, ReadEmpty, a.seq.Load(), err
+		if !caps.ImagePNG {
+			return UnifiedSnapshot{}, ReadEmpty, a.seq.Load(), err
+		}
 	}
-	if txt == "" {
-		return UnifiedSnapshot{}, ReadEmpty, a.seq.Load(), nil
+	if txt != "" {
+		batch := FormatBatch{"UnicodeText": encodeUTF16LE(txt)}
+		return UnifiedSnapshot{
+			ContentHash: ComputeContentHash(batch, nil),
+			Batch:       batch,
+		}, ReadOK, a.seq.Load(), nil
 	}
-	batch := FormatBatch{"UnicodeText": encodeUTF16LE(txt)}
-	snap := UnifiedSnapshot{
-		ContentHash: ComputeContentHash(batch, nil),
-		Batch:       batch,
+	if caps.ImagePNG {
+		if imgBytes, imgErr := ReadImagePNG(); imgErr == nil && len(imgBytes) > 0 && (maxBytes <= 0 || int64(len(imgBytes)) <= maxBytes) {
+			batch := FormatBatch{"ImagePNG": imgBytes}
+			return UnifiedSnapshot{
+				ContentHash: ComputeContentHash(batch, nil),
+				Batch:       batch,
+			}, ReadOK, a.seq.Load(), nil
+		}
 	}
-	return snap, ReadOK, a.seq.Load(), nil
+	return UnifiedSnapshot{}, ReadEmpty, a.seq.Load(), nil
 }
 
 func (a *otherAdapter) Write(snap UnifiedSnapshot, _ uint32) (uint32, error) {
 	if snap.Empty() {
 		return a.seq.Load(), nil
+	}
+	if pngData, ok := snap.Batch["ImagePNG"]; ok && len(pngData) > 0 && len(snap.Batch) == 1 {
+		hash := sha256.Sum256(pngData)
+		a.mu.Lock()
+		a.suppressHash = hash
+		a.suppressUntil = time.Now().Add(remoteWriteSuppressWindow)
+		a.lastHash = hash
+		a.hasLastHash = true
+		a.mu.Unlock()
+		if err := WriteImagePNG(pngData); err != nil {
+			return 0, err
+		}
+		return a.seq.Add(1), nil
 	}
 	var txt string
 	if raw, ok := snap.Batch["UnicodeText"]; ok && len(raw) > 0 {

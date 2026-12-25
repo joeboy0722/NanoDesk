@@ -11,7 +11,7 @@
 
 原有 `NanoDesk.exe` 不由新建置覆寫。操作與部署分別見 [Web 說明](web/README.md)、[APP 說明](app/README.md)、[伺服器說明](server/README.md)。
 
-最新預發行為 [v0.17.0](https://github.com/joeboy0722/NanoDesk/releases/tag/v0.17.0)，新增 **Android 原生 APP（被控端與控制端，minSdk 26、arm64-v8a／x86_64）**、**QR Code／`.ndprofile` 快速連線設定**、**Android 雙 MCP 相容**，並完成 **統一 `clip_*` 剪貼簿架構重構**。**注意：v0.17.0 APP 剪貼簿協議與以往版本不相容，控制端與被控端須同步更新至 v0.17.0；`NanoDesk-Server` 正式碼無協議變更，既有 v0.16.x 伺服器無需強制升級。** 完整內容與驗證限制見 [發行說明](docs/RELEASE-NOTES-v0.17.0.md) 及 [MCP 操作說明](docs/MCP.md)。
+最新預發行為 [v0.18.0](https://github.com/joeboy0722/NanoDesk/releases/tag/v0.18.0)，新增 **Linux x86_64 Preview（統一執行檔，支援 X11 GUI 控制端／被控端、CLI 與零桌面依賴 Headless 模式）**。**Windows APP、Android APP 與 Server 沿用 v0.17.0 穩定版本與協議**；v0.17.0 起之 `clip_*` 剪貼簿協議與 v0.16.x 及更早版本不相容，請維持控制端與被控端版本一致。完整內容、安裝方式與已知限制見 [發行說明](docs/RELEASE-NOTES-v0.18.0.md)、[Linux 使用說明](app/cmd/nanodesk-linux/README.md) 及 [MCP 操作說明](docs/MCP.md)。
 
 Web Client 自 v0.17.0 起降為選用維護項目（保留原始碼與獨立建置能力）。使用鎖定畫面服務者也需更新本機服務。
 

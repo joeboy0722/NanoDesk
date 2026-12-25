@@ -24,5 +24,18 @@ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
 AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
+Linux Runtime Optional Dynamic Libraries (loaded via dlopen, NOT bundled)
+
+The Linux unified binary (nanodesk-linux) dynamically loads optional system
+libraries at runtime via dlopen and does not statically link or redistribute
+their binaries:
+
+- X11 (libX11, libXext, libXrandr, libXtst, libXfixes): MIT License
+- SDL2 / SDL2_ttf (libsdl2-2.0, libsdl2-ttf-2.0): zlib License
+- PulseAudio (libpulse-simple): LGPL-2.1-or-later
+- GTK 3 / Ayatana AppIndicator3 (libgtk-3, libayatana-appindicator3): LGPL-2.1 / LGPL-3.0
+- OpenH264 (libopenh264): BSD-2-Clause License (end-user installed system package)

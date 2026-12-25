@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 )
@@ -29,6 +30,19 @@ func uploadLimitLabel(limit int64) string {
 }
 
 func desktopPath() (string, error) {
+	if runtime.GOOS == "linux" {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return "", fmt.Errorf("desktopPath: %w", err)
+		}
+		for _, sub := range []string{"Desktop", "桌面", "Downloads", "下載"} {
+			p := filepath.Join(home, sub)
+			if st, err := os.Stat(p); err == nil && st.IsDir() {
+				return p, nil
+			}
+		}
+		return home, nil
+	}
 	return "", fmt.Errorf("desktopPath: %w", errors.ErrUnsupported)
 }
 

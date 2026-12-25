@@ -45,6 +45,9 @@ nanodesk-diagnostics/
 # Isolated diagnostic build cache
 .trace-cache/
 
+# Release build artifacts
+dist/
+
 # Python analysis caches
 __pycache__/
 *.pyc

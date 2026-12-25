@@ -1,0 +1,18 @@
+# NanoDesk Linux Headless 服務（systemd system service，不依賴 X11/Wayland/影音）
+# 安裝位置建議：/etc/systemd/system/nanodesk-headless.service
+# 啟用指令：sudo systemctl daemon-reload && sudo systemctl enable --now nanodesk-headless
+
+[Unit]
+Description=NanoDesk Linux Headless Host (Shell & File Transfer)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+ExecStart=/usr/bin/nanodesk-linux --headless --config /home/ubuntu/.config/nanodesk/headless-state.json
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
